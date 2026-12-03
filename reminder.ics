@@ -1,0 +1,20 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Miy biudzhet//UA
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:moi-biudzhet-backup-reminder
+DTSTAMP:20261203T000000Z
+DTSTART:20270101T100000
+DTEND:20270101T101500
+RRULE:FREQ=MONTHLY;BYMONTHDAY=1
+SUMMARY:Мій бюджет: зберегти резервну копію
+DESCRIPTION:Відкрийте «Мій бюджет» з іконки на головному екрані. Вікно збереження копії відкриється саме.
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Мій бюджет: зберегти резервну копію
+TRIGGER:PT0M
+END:VALARM
+END:VEVENT
+END:VCALENDAR

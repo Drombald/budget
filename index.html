@@ -392,7 +392,6 @@ function insights(){
   if(w0>0&&w1<w0*0.9)out.push({l:'g',t:`За останні 7 днів витрачено ${fmt(w1)}, на ${fmt(w0-w1)} менше, ніж тижнем раніше.`});
   else if(w0>0&&w1>w0*1.25&&w1-w0>500)out.push({l:'',t:`За останні 7 днів витрачено ${fmt(w1)}, на ${pct(w1,w0)}% більше, ніж тижнем раніше.`});
   if(P.endBal<0&&P.day>=5)out.push({l:'w',t:`Якщо витрачати в тому ж темпі (~${fmt(P.avg)} на день), на кінець місяця на рахунках буде ${fmt(P.endBal)}.`});
-  {const lb=LS.get('lastBk');if(allTx().length>=10&&(!lb||Date.now()-lb>30*864e5))out.push({l:'y',t:'Резервну копію не зберігали понад місяць. «Ще» → «Зберегти копію в хмару».'})}
   return out}
 
 /* ---------- в’юшки ---------- */
@@ -434,7 +433,7 @@ V.today=()=>{const P=plan(),td=P.td,m=P.m,c=S.cfg,tx=txOf(m).filter(t=>t.d===td)
   for(const H of homes()){if(H.role==='own'||!(+H.rent))continue;const hm=homeMonth(H,m),d=dayIn(m,H.rentDay),done=H.role==='rent'?hm.paidLL:hm.got;
     if(!done&&diff(td,d)<=14)up.push({k:H.role==='let'?'hinc':'hrec',x:{id:H.id,name:(H.role==='let'?'Від квартирантів: ':'Хазяїну: ')+H.name,amount:H.role==='let'?hm.ten:hm.ll,acc:H.acc},d})}
   up.sort((a,b)=>a.d<b.d?-1:1);const ins=insights().slice(0,4);
-  return `<h2>Сьогодні</h2>${tx.length?`<div class="list">${tx.map(txRow).join('')}</div>`:'<p class="empty">Сьогодні ще нічого не записано.</p>'}
+  return `${bkDue()?`<div class="box" style="border-left:4px solid var(--yel)"><b>Час зберегти резервну копію</b><p class="hint" style="margin:4px 0 0">Минуло понад місяць. Копія зашифрована вашим паролем і замінить попередню в хмарі.</p><div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><button class="btn" data-a="bkLater">Пізніше</button></div></div>`:''}<h2>Сьогодні</h2>${tx.length?`<div class="list">${tx.map(txRow).join('')}</div>`:'<p class="empty">Сьогодні ще нічого не записано.</p>'}
   ${up.length?`<h2>Найближчі платежі й доходи</h2><div class="list">${up.map(u=>`<div class="it" style="cursor:default"><div class="l"><div class="t">${h(u.x.name)}</div><div class="s">${fd(u.d)}${u.d<td?' · прострочено':''} · ${h(accName(u.x.acc))}</div></div><div class="v ${u.k==='inc'||u.k==='hinc'?'pos':''}">${fmt(+u.x.amount)}</div>${u.k[0]==='h'?`<button class="btn sm" data-a="goHome" data-id="${h(u.x.id)}">Відкрити</button>`:`<button class="btn sm" data-a="mark" data-k="${u.k}" data-id="${h(u.x.id)}">${u.k==='inc'?'Отримано':'Сплачено'}</button>`}</div>`).join('')}</div>`:''}
   ${ins.length?`<h2>Підказки</h2>${insHTML(ins)}`:''}
   <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='credit'?(debt(a)?'борг '+fmt(debt(a)):'боргу немає'):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div>`};
@@ -604,7 +603,7 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
    <tr><td>Остання копія у файл</td><td class="n">${lb?dd(lb)+' ('+Math.max(0,diff(ds(new Date(lb)),today()))+' дн. тому)':'ще не було'}</td></tr>
    ${Object.values(S.vaults).map(v=>`<tr><td>Захищена копія «${h(v.name)}» на цьому телефоні</td><td class="n">${dd(v.u)}</td></tr>`).join('')}</tbody></table></div>
    <div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><label class="btn">Відновити з файлу<input type="file" id="bkF" accept=".txt,.json,text/plain,application/json" hidden></label>
-   ${held.length?'<button class="btn" data-a="bkHeld">Відновити з копії на цьому телефоні</button>':''}<button class="btn" data-a="bkPw">${VK?'Змінити пароль':'Задати пароль'}</button></div>
+   ${held.length?'<button class="btn" data-a="bkHeld">Відновити з копії на цьому телефоні</button>':''}<button class="btn" data-a="bkCal">Нагадування раз на місяць у календар</button><button class="btn" data-a="bkPw">${VK?'Змінити пароль':'Задати пароль'}</button></div>
    <p class="hint">«Зберегти копію в хмару» відкриє меню «Поділитися»: виберіть iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`})()}
   <details style="margin-top:12px"><summary>Інші способи: Excel і незашифрована копія</summary>
   <div class="btns"><button class="btn" data-a="dlCsv">Завантажити CSV (для Excel)</button><button class="btn" data-a="copyJson">Копіювати незашифровану копію як текст</button></div>
@@ -724,6 +723,8 @@ const A={
   catSave:()=>{const sp=id=>[...new Set(fv(id).split('\n').map(s=>s.trim()).filter(Boolean))];const e=sp('cExp'),i=sp('cInc');if(!e.length||!i.length)return toast('Потрібна хоча б одна категорія');S.cfg.exp=e;S.cfg.inc=i;saveCfg('cats');render();toast('Категорії збережено')},
   copyJson:()=>copy(JSON.stringify(snap()),'Резервну копію скопійовано'),
   bkSave:()=>backupNow(),
+  bkLater:()=>bkLater(),
+  bkCal:()=>bkCalendar(),
   bkPw:()=>pwModal(),
   bkHeld:()=>restoreModal([S.myCopy,...Object.values(S.vaults)].filter(Boolean),'Захищені копії, що зберігаються на цьому телефоні після синхронізацій.'),
   dlCsv:()=>dl('budget-'+today()+'.csv','\ufeff'+csv(),'text/csv'),
@@ -795,11 +796,25 @@ function pwModal(then){const has=!!VK;
     if(a.length<6)return $('#pwE').textContent='Щонайменше 6 символів.';if(a!==b)return $('#pwE').textContent='Паролі не збігаються.';
     $('#pwE').textContent='Зберігаємо…';await setPassword(a);close();render();toast('Пароль збережено');if(then)then()}}])}
 let bkFile=null;
+// нагадування про копію: раз на 30 днів (або «Пізніше» = через 3 дні)
+const bkDue=()=>{const lb=LS.get('lastBk'),sn=LS.get('bkSnooze')||0;return Date.now()>sn&&(lb?Date.now()-lb>30*864e5:allTx().length>=5)};
+const bkLater=()=>{LS.set('bkSnooze',Date.now()+3*864e5);render()};
+function bkPrompt(){const lb=LS.get('lastBk');
+  modal('Час зберегти резервну копію',`<p style="margin:0">${lb?'Остання копія: '+fd(ds(new Date(lb)))+'.':'Копію ще жодного разу не зберігали.'} Натисніть «Зберегти зараз» і виберіть хмару: iCloud Drive, Google Диск чи «Файли». Якщо там уже є «Мій-бюджет-копія.txt», виберіть «Замінити».</p>`,
+  [{t:'Зберегти зараз',c:'pri',f:()=>{close();backupNow()}},{t:'Пізніше',f:()=>{close();bkLater()}}])}
+const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function bkCalendar(){
+  if(isIOS())return window.open('reminder.ics','_blank');
+  const d=new Date();d.setMonth(d.getMonth()+1,1);const y=ds(d).replace(/-/g,''),tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Kyiv';
+  const u='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent('Мій бюджет: зберегти резервну копію')+
+    '&dates='+y+'T100000/'+y+'T101500&ctz='+encodeURIComponent(tz)+'&recur='+encodeURIComponent('RRULE:FREQ=MONTHLY')+
+    '&details='+encodeURIComponent('Відкрийте: '+location.origin+location.pathname+'#backup\nВікно збереження копії відкриється саме.');
+  window.open(u,'_blank')}
 async function backupNow(){if(!window.crypto?.subtle)return toast('Шифрування доступне лише на сторінці, відкритій через https');
   if(!VK)return pwModal(backupNow);
   const mine=await sealMine(),file={type:'moi-biudzhet-backup',v:1,u:Date.now(),vaults:[mine,...Object.values(S.vaults)]};
-  const name='Мій-бюджет-копія-'+today()+'.txt',text=JSON.stringify(file);bkFile=new File([text],name,{type:'text/plain'});
-  const ok=()=>{LS.set('lastBk',Date.now());render();toast('Копію збережено')};
+  const name='Мій-бюджет-копія.txt',text=JSON.stringify(file);bkFile=new File([text],name,{type:'text/plain'});
+  const ok=()=>{LS.set('lastBk',Date.now());LS.set('bkSnooze',0);render();toast('Копію збережено')};
   if(navigator.canShare&&navigator.canShare({files:[bkFile]})){
     try{await navigator.share({files:[bkFile],title:'Мій бюджет: резервна копія'});return ok()}catch(e){if(e.name==='AbortError')return;
       return modal('Резервна копія',`<p>Файл готовий. Натисніть кнопку і виберіть, куди зберегти: iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`,
@@ -979,6 +994,7 @@ render();
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
+  if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
 }
