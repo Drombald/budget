@@ -196,11 +196,12 @@ const fmt=(n,dec=0)=>(n<-0.004?'−':'')+Math.abs(n).toLocaleString('uk-UA',{min
 const num=v=>{const n=parseFloat(String(v??'').replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const clone=o=>JSON.parse(JSON.stringify(o));
+const FT='Переказ у сім’ї';
 const pct=(a,b)=>b?Math.round((a/b-1)*100):0;
 
 const DEF={
-  exp:['Продукти','Кафе','Транспорт','Авто','Дім','Комуналка','Оренда житла','Здоров’я','Одяг','Розваги','Зв’язок','Діти','Подарунки','Відсотки і комісії','Погашення кредиту','Інше'],
-  inc:['Зарплата','Підробіток','Здача житла','Кешбек','Повернення боргу','Інше'],
+  exp:['Продукти','Кафе','Транспорт','Авто','Дім','Комуналка','Оренда житла','Здоров’я','Одяг','Розваги','Зв’язок','Діти','Подарунки','Відсотки і комісії','Погашення кредиту','Переказ у сім’ї','Інше'],
+  inc:['Зарплата','Підробіток','Здача житла','Кешбек','Повернення боргу','Переказ у сім’ї','Інше'],
   accs:[{id:'cash',name:'Готівка',type:'cash',init:0},{id:'card',name:'Дебетова картка',type:'debit',init:0},
         {id:'cc',name:'Кредитка',type:'credit',init:0,limit:30000,rate:3.1,payBy:'',grace:62,minPct:5,minAbs:100,retro:true}],
   incomes:[],rec:[],
@@ -245,7 +246,9 @@ function fixHome(x){const o=Object.assign({id:uid(),name:'Житло',role:'own'
     if(!WH[o.role].some(w=>w[0]===s.w))s.w=WH[o.role][0][0];if(s.type==='from'&&!Array.isArray(s.src))s.src=[];return s});return o}
 function fixCfg(c){const o=Object.assign(clone(DEF),c||{});
   if(c&&c.util&&!c.homes)o.homes=[{...clone(DEF.homes[0]),...c.util,id:'home',name:'Наша квартира',role:'own'}];
-  delete o.util;delete o.prefs;o.homes=(o.homes||[]).map(fixHome);return o}
+  delete o.util;delete o.prefs;o.homes=(o.homes||[]).map(fixHome);
+  for(const k of ['exp','inc'])if(Array.isArray(o[k])&&!o[k].includes(FT))o[k]=[...o[k].filter(x=>x!=='Інше'),FT,...(o[k].includes('Інше')?['Інше']:[])];
+  return o}
 const fixMeters=a=>(a||[]).map(x=>x.h?x:{...x,h:'home'});
 function banner(t){$('#bn').innerHTML=t?`<div class="banner">${t}</div>`:''}
 
@@ -592,7 +595,8 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   return `<h2>Цей телефон і синхронізація</h2><div class="grid"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
   <label class="f">Якщо запис змінили на обох телефонах одночасно, перемагає<select id="meR">${opt([['host','версія цього телефона'],['guest','версія іншого телефона']],ME.role)}</select></label></div>
   <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn pri" data-a="sync">Синхронізувати через Wi-Fi</button></div>
-  <p class="hint">Рахунки, картки й записи зберігаються лише на цьому телефоні і нікуди не передаються. Під час синхронізації телефони з’єднуються напряму через вашу Wi-Fi мережу, без серверів, і обмінюються лише підсумками за місяць (витрачено, заробили, погашено боргу) та спільними даними про житло: тарифами й показниками лічильників. Якщо задано пароль копії, телефони ще й обмінюються зашифрованими копіями даних одне одного на випадок втрати телефона: відкрити таку копію можна лише паролем власника. Імена на двох телефонах мають бути різні.${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>
+  <p class="hint">Рахунки, картки й записи зберігаються лише на цьому телефоні і нікуди не передаються. Під час синхронізації телефони з’єднуються напряму через вашу Wi-Fi мережу, без серверів, і обмінюються лише підсумками за місяць (витрачено, заробили, погашено боргу) та спільними даними про житло: тарифами й показниками лічильників. Якщо задано пароль копії, телефони ще й обмінюються зашифрованими копіями даних одне одного на випадок втрати телефона: відкрити таку копію можна лише паролем власника. Імена на двох телефонах мають бути різні. ${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>
+  ${notifHTML()}
   <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v">${a.type==='credit'?'борг '+fmt(debt(a)):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div><div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button></div>
   <h2>Очікувані доходи</h2><p class="hint">Зарплата, аванс тощо. За ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
   <h2>Регулярні платежі</h2><p class="hint">Оренда, кредит, підписки, зв’язок. Вони резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>
@@ -603,13 +607,19 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
    <tr><td>Остання копія у файл</td><td class="n">${lb?dd(lb)+' ('+Math.max(0,diff(ds(new Date(lb)),today()))+' дн. тому)':'ще не було'}</td></tr>
    ${Object.values(S.vaults).map(v=>`<tr><td>Захищена копія «${h(v.name)}» на цьому телефоні</td><td class="n">${dd(v.u)}</td></tr>`).join('')}</tbody></table></div>
    <div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><label class="btn">Відновити з файлу<input type="file" id="bkF" accept=".txt,.json,text/plain,application/json" hidden></label>
-   ${held.length?'<button class="btn" data-a="bkHeld">Відновити з копії на цьому телефоні</button>':''}<button class="btn" data-a="bkCal">Нагадування раз на місяць у календар</button><button class="btn" data-a="bkPw">${VK?'Змінити пароль':'Задати пароль'}</button></div>
+   ${held.length?'<button class="btn" data-a="bkHeld">Відновити з копії на цьому телефоні</button>':''}${AB?'':'<button class="btn" data-a="bkCal">Нагадування раз на місяць у календар</button>'}<button class="btn" data-a="bkPw">${VK?'Змінити пароль':'Задати пароль'}</button></div>
    <p class="hint">«Зберегти копію в хмару» відкриє меню «Поділитися»: виберіть iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`})()}
   <details style="margin-top:12px"><summary>Інші способи: Excel і незашифрована копія</summary>
   <div class="btns"><button class="btn" data-a="dlCsv">Завантажити CSV (для Excel)</button><button class="btn" data-a="copyJson">Копіювати незашифровану копію як текст</button></div>
   <p class="hint">Незашифровану копію може прочитати кожен, хто її отримає.</p>
   <label class="f" style="margin-top:12px">Відновити зі старого незашифрованого файлу<input type="file" id="impF" accept=".json,application/json,text/plain"></label>
-  <label class="f" style="margin-top:12px">або вставте текст копії<textarea id="imp"></textarea></label><div class="btns"><button class="btn dng" data-a="imp">Відновити (замінить дані на цьому телефоні)</button></div></details>`};
+  <label class="f" style="margin-top:12px">або вставте текст копії<textarea id="imp"></textarea></label><div class="btns"><button class="btn dng" data-a="imp">Відновити (замінить дані на цьому телефоні)</button></div></details>
+  <h2>Про застосунок</h2><div class="list">
+   <a class="it" href="help.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Як користуватися</div><div class="s">Повна інструкція по всіх вкладках</div></div><div class="v">›</div></a>
+   <a class="it" href="rules.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Наші правила бюджету</div><div class="s">Домовленості сім’ї про гроші</div></div><div class="v">›</div></a>
+   <a class="it" href="iphone.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Встановлення на iPhone</div><div class="s">Як правильно додати на Початковий екран</div></div><div class="v">›</div></a>
+   ${AB||isIOS()?'':`<a class="it" href="help.html#android" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Застосунок для Android</div><div class="s">Віджет на головному екрані і сповіщення</div></div><div class="v">›</div></a>`}
+  </div><p class="hint">${AB?'Застосунок для Android. ':''}Дані зберігаються лише на цьому телефоні.</p>`};
 
 /* ---------- модальні вікна ---------- */
 function modal(title,body,btns){$('#mdl').innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${h(title)}"><div class="mh"><h3>${h(title)}</h3><button class="x" data-a="close" aria-label="Закрити">×</button></div><form class="mb" id="mf">${body}<div class="btns" id="mbtn"></div></form></div>`;
@@ -724,6 +734,9 @@ const A={
   copyJson:()=>copy(JSON.stringify(snap()),'Резервну копію скопійовано'),
   bkSave:()=>backupNow(),
   bkLater:()=>bkLater(),
+  wcat:b=>{const v=b.dataset.v;let a=(LS.get('wcats')||[]).filter(x=>S.cfg.exp.includes(x));
+    if(a.includes(v))a=a.filter(x=>x!==v);else{if(a.length>=6)return toast('Щонайбільше 6 категорій');a.push(v)}
+    LS.set('wcats',a);render();toast(a.length?'Кнопок на віджеті: '+a.length:'На віджеті будуть найчастіші категорії')},
   bkCal:()=>bkCalendar(),
   bkPw:()=>pwModal(),
   bkHeld:()=>restoreModal([S.myCopy,...Object.values(S.vaults)].filter(Boolean),'Захищені копії, що зберігаються на цьому телефоні після синхронізацій.'),
@@ -751,14 +764,56 @@ function render(){pending=false;BAL=calcBal();MULTI=people().some(x=>x!==ME.name
   $('#top').hidden=$('#qa').hidden=tab!=='today';
   if(tab==='today'){renderTop();renderQA()}
   const y=scrollY;$('#view').innerHTML=V[tab]();if(tab==='utilities')drawBill();
-  if(tab!==lastTab){scrollTo(0,0);lastTab=tab}else scrollTo(0,y)}
-addEventListener('hashchange',render);
+  if(tab!==lastTab){scrollTo(0,0);lastTab=tab}else scrollTo(0,y);
+  if(AB){clearTimeout(abT);abT=setTimeout(abSync,800)}}
+addEventListener('hashchange',()=>{if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt();return}render()});
+
+/* ---------- Android-застосунок: віджет і сповіщення (лише якщо сторінка відкрита в застосунку) ---------- */
+const AB=window.AndroidBridge||null;let abT=null;
+const NDEF={time:'10:00',backup:true,rentPay:true,rentGet:true,card:true,meters:true,rec:true,inc:true,daily:false,dailyTime:'21:00',sync:false};
+const NL={backup:'Резервна копія раз на місяць',rentPay:'Оплата хазяїну',rentGet:'Оплата від квартирантів',card:'Кінець пільгового періоду кредитки (за 3 дні і в останній день)',meters:'Час подати показники лічильників',rec:'Регулярні платежі',inc:'Очікувані доходи (зарплата тощо)',daily:'Щодня: «Запишіть сьогоднішні витрати»',sync:'Щонеділі: «Синхронізуйте телефони»'};
+const nset=()=>Object.assign({},NDEF,LS.get('notif')||{});
+function nEvents(){const N=nset(),now=Date.now(),td=today(),m=mk(td),nm=addM(m,1),ev=[];
+  const at=(d,hm)=>{const[H,M]=String(hm||'10:00').split(':').map(Number);const x=pd(d);x.setHours(H||0,M||0,0,0);return x.getTime()};
+  const add=(id,d,title,text,hash,hm)=>{const t=at(d,hm||N.time);if(t>now&&t<now+40*864e5)ev.push({id,t,title,text,hash})};
+  if(N.backup){const lb=LS.get('lastBk');let d=lb?ds(new Date(lb+30*864e5)):addDays(td,1);if(d<=td)d=addDays(td,1);add('bk',d,'Час зберегти резервну копію','Натисніть, щоб зберегти копію в хмару','backup')}
+  for(const mo of [m,nm]){
+    for(const H of homes()){const hm=homeMonth(H,mo),d=dayIn(mo,H.rentDay);
+      if(N.rentPay&&H.role==='rent'&&+H.rent&&!hm.paidLL)add('rp'+H.id+mo,d,'Оплата хазяїну: '+H.name,'До сплати '+fmt(hm.ll),'utilities');
+      if(N.rentGet&&H.role==='let'&&+H.rent&&!hm.got)add('rg'+H.id+mo,d,'Квартиранти: '+H.name,'Очікується оплата '+fmt(hm.ten),'utilities');
+      if(N.meters&&H.svc.some(isMeter)&&!homeRec(H.id,mo))add('mt'+H.id+mo,dayIn(mo,H.remind),'Показники лічильників','Час подати показники: '+H.name,'utilities')}
+    for(const r of S.cfg.rec)if(N.rec&&!(mo===m&&txOf(m).some(t=>t.k==='rec'&&t.rid===r.id)))add('rc'+r.id+mo,dayIn(mo,r.day),'Платіж: '+r.name,'Сьогодні платіж '+fmt(+r.amount),'today');
+    for(const i of S.cfg.incomes)if(N.inc&&!(mo===m&&txOf(m).some(t=>t.k==='inc'&&t.rid===i.id)))add('in'+i.id+mo,dayIn(mo,i.day),'Очікується: '+i.name,fmt(+i.amount)+'. Позначте отримання в застосунку','today')}
+  if(N.card)for(const a of credits()){const d=debt(a);if(!d||!a.payBy)continue;
+    add('cc3'+a.id,addDays(a.payBy,-3),'Кредитка: '+a.name,'Через 3 дні кінець пільгового періоду. Борг '+fmt(d),'cards');
+    add('cc0'+a.id,a.payBy,'Кредитка: '+a.name,'Сьогодні останній день пільгового періоду. Борг '+fmt(d),'cards')}
+  for(let k=0;k<21;k++){const d=addDays(td,k);
+    if(N.daily)add('dy'+d,d,'Мій бюджет','Запишіть сьогоднішні витрати','today',N.dailyTime);
+    if(N.sync&&pd(d).getDay()===0)add('sy'+d,d,'Мій бюджет','Час синхронізувати телефони','today')}
+  return ev.sort((a,b)=>a.t-b.t)}
+function abSync(){if(!AB)return;try{
+  const P=plan(),f=freq('e',90),wc=(LS.get('wcats')||[]).filter(x=>S.cfg.exp.includes(x)),
+    cats=wc.length?wc.slice(0,6):S.cfg.exp.filter(x=>x!==FT&&x!=='Погашення кредиту').sort((a,b)=>(f[b]||0)-(f[a]||0)).slice(0,6);
+  AB.setWidget(JSON.stringify({left:Math.round(P.left),daily:Math.round(Math.max(0,P.daily)),spent:Math.round(P.spentToday),over:P.left<0,cats,day:P.td}));
+  AB.schedule(JSON.stringify(nEvents()))}catch(e){}}
+function abImport(){if(!AB)return;let a=[];try{a=JSON.parse(AB.takePending()||'[]')}catch(e){}
+  if(!a.length)return;const ac=acc(LS.get('lastAcc'))?LS.get('lastAcc'):(S.cfg.accs.find(x=>x.type!=='credit')||S.cfg.accs[0])?.id;
+  for(const p of a)addTx({id:uid(),t:'e',a:Math.round(num(p.a)*100)/100,c:p.c,acc:ac,d:ds(new Date(p.ts||Date.now())),n:p.n||''},true);
+  render();toast('З віджета додано записів: '+a.length)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded){abImport();if(AB)abSync()}});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset.nf)return;const N=nset();N[t.dataset.nf]=t.type==='checkbox'?t.checked:t.value;LS.set('notif',N);abSync();toast('Збережено')});
+function notifHTML(){if(!AB)return '';const N=nset();
+  return `<h2>Сповіщення</h2><p class="hint">Виберіть, про що нагадувати. Сповіщення приходять, навіть коли застосунок закритий.</p>
+  <div class="grid"><label class="f">Час сповіщень<input type="time" data-nf="time" value="${h(N.time)}"></label><label class="f">Час щоденного нагадування<input type="time" data-nf="dailyTime" value="${h(N.dailyTime)}"></label></div>
+  <div class="mb">${Object.entries(NL).map(([k,l])=>`<label class="ck"><input type="checkbox" data-nf="${k}"${N[k]?' checked':''}> ${h(l)}</label>`).join('')}</div>
+  <h2>Віджет</h2><p class="hint">Виберіть до 6 категорій для кнопок на віджеті. Якщо нічого не вибрано, там будуть ваші найчастіші категорії. Щоб додати віджет: довго натисніть на порожнє місце головного екрана → «Віджети» → «Мій бюджет».</p>
+  <div class="chips">${S.cfg.exp.map(x=>{const on=(LS.get('wcats')||[]).includes(x);return `<button class="chip${on?' on':''}" data-a="wcat" data-v="${h(x)}">${h(x)}</button>`}).join('')}</div>`}
 
 /* ---------- допоміжне ---------- */
 function people(){return [...new Set(allTx().map(t=>t.by).filter(Boolean))]}
 function status(){$('#st').textContent=ME.last?'Синхр. '+fd(ds(new Date(ME.last))):'Дані лише на цьому телефоні'}
 function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';return ['Дата;Тип;Сума;Категорія;Рахунок;Куди;Коментар;Хто',...allTx().sort((a,b)=>a.d<b.d?-1:1).map(t=>[t.d,{e:'Витрата',i:'Дохід',x:'Переказ'}[t.t],String(t.a).replace('.',','),t.c||'',accName(t.acc),t.to?accName(t.to):'',t.n||'',t.by||''].map(q).join(';'))].join('\n')}
-function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+function dl(name,text,type){if(AB){AB.shareFile(name,type,text);return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 document.addEventListener('change',e=>{if(e.target.matches('.svc2 [data-f=type]'))rerenderRows()});
 document.addEventListener('change',e=>{if(e.target.id!=='bkF'||!e.target.files[0])return;const f=e.target.files[0];e.target.value='';
   f.text().then(t=>{let d;try{d=JSON.parse(t)}catch(x){return toast('Це не схоже на резервну копію')}
@@ -815,6 +870,7 @@ async function backupNow(){if(!window.crypto?.subtle)return toast('Шифрув�
   const mine=await sealMine(),file={type:'moi-biudzhet-backup',v:1,u:Date.now(),vaults:[mine,...Object.values(S.vaults)]};
   const name='Мій-бюджет-копія.txt',text=JSON.stringify(file);bkFile=new File([text],name,{type:'text/plain'});
   const ok=()=>{LS.set('lastBk',Date.now());LS.set('bkSnooze',0);render();toast('Копію збережено')};
+  if(AB){AB.shareFile(name,'text/plain',text);return ok()}
   if(navigator.canShare&&navigator.canShare({files:[bkFile]})){
     try{await navigator.share({files:[bkFile],title:'Мій бюджет: резервна копія'});return ok()}catch(e){if(e.name==='AbortError')return;
       return modal('Резервна копія',`<p>Файл готовий. Натисніть кнопку і виберіть, куди зберегти: iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`,
@@ -837,13 +893,14 @@ function confirmRestore(r,v,vaults){const d=r.data,n=Object.values(d.months||{})
 
 /* ---------- синхронізація: лише місячні підсумки + спільне житло ---------- */
 // Підсумки власних записів за місяць: витрачено, заробили, погашено боргу. Записи й рахунки не передаються.
+// «Переказ у сім’ї» не рахується ні у витратах, ні в доходах сім’ї: fo — передано, fi — отримано
 function mySum(){const o={};
-  for(const t of allTx()){const r=o[mk(t.d)]=o[mk(t.d)]||{e:0,i:0,d:0};
-    if(t.t==='e'){if(t.c==='Погашення кредиту')r.d+=t.a;else r.e+=t.a}
-    else if(t.t==='i')r.i+=t.a;
+  for(const t of allTx()){const r=o[mk(t.d)]=o[mk(t.d)]||{e:0,i:0,d:0,fi:0,fo:0};
+    if(t.t==='e'){if(t.c==='Погашення кредиту')r.d+=t.a;else if(t.c===FT)r.fo+=t.a;else r.e+=t.a}
+    else if(t.t==='i'){if(t.c===FT)r.fi+=t.a;else r.i+=t.a}
     else if(acc(t.to)?.type==='credit'&&acc(t.acc)?.type!=='credit')r.d+=t.a}
   const from=addM(mk(today()),-12),out={};
-  for(const[k,v]of Object.entries(o))if(k>=from)out[k]={e:Math.round(v.e),i:Math.round(v.i),d:Math.round(v.d)};return out}
+  for(const[k,v]of Object.entries(o))if(k>=from)out[k]={e:Math.round(v.e),i:Math.round(v.i),d:Math.round(v.d),fi:Math.round(v.fi),fo:Math.round(v.fo)};return out}
 async function syncPayload(){let mine=null;try{mine=await sealMine()}catch(e){}
   return{v:3,from:ME.name,role:ME.role,sum:mySum(),vaults:[mine,...Object.values(S.vaults)].filter(Boolean),
   homes:S.cfg.homes.map(x=>({...x,acc:''})),meters:S.meters,
@@ -864,13 +921,15 @@ function merge(R){
   S.dead=dead;S.peers={...S.peers,[R.from]:{u:Date.now(),s:R.sum||{}}};
   const had=S.myCopy?.u;keepVaults(R.vaults);
   return{hc,mc,mine:S.myCopy&&S.myCopy.u!==had?S.myCopy:null,theirs:(R.vaults||[]).some(v=>v&&v.name===R.from)}}
-function famHTML(m){const ps=Object.entries(S.peers||{});
+function famHTML(m){const ps=Object.entries(S.peers||{}).filter(([n])=>n!==ME.name);
   if(!ps.length)return '<p class="hint">Після синхронізації з іншим телефоном тут з’являться спільні підсумки за місяць: скільки кожен витратив, заробив і погасив боргу. Записи й рахунки між телефонами не передаються.</p>';
   const z={e:0,i:0,d:0},rows=[[ME.name,mySum()[m]||z],...ps.map(([n,p])=>[n,(p.s||{})[m]||z])];
   const tot={e:sum(rows,r=>r[1].e),i:sum(rows,r=>r[1].i),d:sum(rows,r=>r[1].d)};
   return `<div class="scroll"><table><thead><tr><th></th><th class="n">Витрачено</th><th class="n">Заробили</th><th class="n">Погашено боргу</th></tr></thead><tbody>${rows.map(([n,r])=>`<tr><td>${h(n)}</td><td class="n">${fmt(r.e)}</td><td class="n pos">${fmt(r.i)}</td><td class="n">${fmt(r.d)}</td></tr>`).join('')}
   <tr><td><b>Разом</b></td><td class="n"><b>${fmt(tot.e)}</b></td><td class="n pos"><b>${fmt(tot.i)}</b></td><td class="n"><b>${fmt(tot.d)}</b></td></tr></tbody></table></div>
-  <p class="hint">Заробили − витратили: <b class="${tot.i-tot.e<0?'neg':'pos'}">${fmt(tot.i-tot.e)}</b>. ${ps.map(([n,p])=>`Дані «${h(n)}» станом на ${fd(ds(new Date(p.u)))}`).join(' · ')}.</p>`}
+  <p class="hint">Заробили − витратили: <b class="${tot.i-tot.e<0?'neg':'pos'}">${fmt(tot.i-tot.e)}</b>. ${ps.map(([n,p])=>`Дані «${h(n)}» станом на ${fd(ds(new Date(p.u)))}`).join(' · ')}.</p>
+  ${(()=>{const fi=sum(rows,r=>r[1].fi||0),fo=sum(rows,r=>r[1].fo||0);if(!fi&&!fo)return '';const dd=Math.abs(fi-fo);
+    return `<p class="hint"><b>Перекази між собою</b> (не входять у суми вище): ${rows.filter(([,r])=>r.fi||r.fo).map(([n,r])=>`${h(n)}: ${r.fi?'отримав(ла) '+fmt(r.fi):''}${r.fi&&r.fo?', ':''}${r.fo?'передав(ла) '+fmt(r.fo):''}`).join(' · ')}. ${dd?`<b class="neg">Різниця ${fmt(dd)}: хтось записав іншу суму.</b>`:'<span class="pos">✓ Суми збігаються.</span>'}</p>`})()}`}
 
 /* ---------- синхронізація: напряму через Wi-Fi (WebRTC), без серверів ---------- */
 let SY=null;
@@ -994,6 +1053,7 @@ render();
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
+  abImport();
   if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
