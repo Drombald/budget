@@ -222,7 +222,7 @@ const WT={ll:'хазяїну',bill:'квартирантам',me:'постача
 const AT={cash:'Готівка',debit:'Дебетова картка',credit:'Кредитна картка',save:'Накопичення'};
 
 /* ---------- сховище: лише на цьому пристрої ---------- */
-const S={cfg:clone(DEF),cfgU:{},months:{},meters:[],dead:{},peers:{}};
+const S={cfg:clone(DEF),cfgU:{},months:{},meters:[],dead:{},peers:{},vaults:{},myCopy:null};
 let BAL={},pending=false,loaded=false,MULTI=false,ME={name:'Я',role:'host',last:0,peer:''};
 const LS={get(k){try{return JSON.parse(localStorage.getItem('fin:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('fin:'+k,JSON.stringify(v))}catch(e){}}};
 const IDB={db:null,
@@ -230,7 +230,7 @@ const IDB={db:null,
   get(k){return new Promise((res,rej)=>{const q=IDB.db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
   set(k,v){return new Promise((res,rej)=>{const t=IDB.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}};
 let saveT=null;
-const snap=()=>({v:3,cfg:S.cfg,cfgU:S.cfgU,months:S.months,meters:S.meters,dead:S.dead,peers:S.peers});
+const snap=()=>({v:3,cfg:S.cfg,cfgU:S.cfgU,months:S.months,meters:S.meters,dead:S.dead,peers:S.peers,vaults:S.vaults,myCopy:S.myCopy});
 function persist(){if(!loaded)return;clearTimeout(saveT);saveT=setTimeout(flush,200)}
 async function flush(){saveT=null;const st=snap();
   try{if(!IDB.db)throw 0;await IDB.set('state',JSON.parse(JSON.stringify(st)))}catch(e){try{localStorage.setItem('fin:state',JSON.stringify(st))}catch(e2){banner('Не вдалося зберегти дані: пам’ять браузера заповнена. Завантажте резервну копію у вкладці «Ще».')}}}
@@ -392,6 +392,7 @@ function insights(){
   if(w0>0&&w1<w0*0.9)out.push({l:'g',t:`За останні 7 днів витрачено ${fmt(w1)}, на ${fmt(w0-w1)} менше, ніж тижнем раніше.`});
   else if(w0>0&&w1>w0*1.25&&w1-w0>500)out.push({l:'',t:`За останні 7 днів витрачено ${fmt(w1)}, на ${pct(w1,w0)}% більше, ніж тижнем раніше.`});
   if(P.endBal<0&&P.day>=5)out.push({l:'w',t:`Якщо витрачати в тому ж темпі (~${fmt(P.avg)} на день), на кінець місяця на рахунках буде ${fmt(P.endBal)}.`});
+  {const lb=LS.get('lastBk');if(allTx().length>=10&&(!lb||Date.now()-lb>30*864e5))out.push({l:'y',t:'Резервну копію не зберігали понад місяць. «Ще» → «Зберегти копію в хмару».'})}
   return out}
 
 /* ---------- в’юшки ---------- */
@@ -597,10 +598,19 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   <h2>Очікувані доходи</h2><p class="hint">Зарплата, аванс тощо. За ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
   <h2>Регулярні платежі</h2><p class="hint">Оренда, кредит, підписки, зв’язок. Вони резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>
   <h2>Категорії</h2><div class="grid"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>
-  <h2>Резервна копія та експорт</h2><p class="hint">Дані живуть лише в браузері цього телефона. Якщо очистити дані браузера або видалити застосунок з головного екрана, вони зникнуть, тому час від часу зберігайте копію у файл.</p>
-  <div class="btns"><button class="btn pri" data-a="dlJson">Завантажити резервну копію</button><button class="btn" data-a="dlCsv">Завантажити CSV (для Excel)</button><button class="btn" data-a="copyJson">Копіювати копію як текст</button></div>
-  <label class="f" style="margin-top:12px">Відновити з файлу копії<input type="file" id="impF" accept=".json,application/json,text/plain"></label>
-  <label class="f" style="margin-top:12px">або вставте текст копії<textarea id="imp"></textarea></label><div class="btns"><button class="btn dng" data-a="imp">Відновити (замінить дані на цьому телефоні)</button></div>`};
+  <h2>Резервна копія</h2>${(()=>{const lb=LS.get('lastBk'),held=[S.myCopy,...Object.values(S.vaults)].filter(Boolean),dd=x=>fd(ds(new Date(x)));
+   return `<p class="hint">Дані живуть лише на цьому телефоні. Копія зашифрована вашим паролем: без нього файл нічого не покаже. В одному файлі лежать ваші дані і захищена копія даних іншої людини (з останньої синхронізації). При відновленні пароль сам визначить, чиї дані повернути.</p>
+   <div class="box"><table><tbody><tr><td>Пароль копії</td><td class="n">${VK?'<span class="pos">встановлено</span>':'<span class="neg">не встановлено</span>'}</td></tr>
+   <tr><td>Остання копія у файл</td><td class="n">${lb?dd(lb)+' ('+Math.max(0,diff(ds(new Date(lb)),today()))+' дн. тому)':'ще не було'}</td></tr>
+   ${Object.values(S.vaults).map(v=>`<tr><td>Захищена копія «${h(v.name)}» на цьому телефоні</td><td class="n">${dd(v.u)}</td></tr>`).join('')}</tbody></table></div>
+   <div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><label class="btn">Відновити з файлу<input type="file" id="bkF" accept=".txt,.json,text/plain,application/json" hidden></label>
+   ${held.length?'<button class="btn" data-a="bkHeld">Відновити з копії на цьому телефоні</button>':''}<button class="btn" data-a="bkPw">${VK?'Змінити пароль':'Задати пароль'}</button></div>
+   <p class="hint">«Зберегти копію в хмару» відкриє меню «Поділитися»: виберіть iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`})()}
+  <details style="margin-top:12px"><summary>Інші способи: Excel і незашифрована копія</summary>
+  <div class="btns"><button class="btn" data-a="dlCsv">Завантажити CSV (для Excel)</button><button class="btn" data-a="copyJson">Копіювати незашифровану копію як текст</button></div>
+  <p class="hint">Незашифровану копію може прочитати кожен, хто її отримає.</p>
+  <label class="f" style="margin-top:12px">Відновити зі старого незашифрованого файлу<input type="file" id="impF" accept=".json,application/json,text/plain"></label>
+  <label class="f" style="margin-top:12px">або вставте текст копії<textarea id="imp"></textarea></label><div class="btns"><button class="btn dng" data-a="imp">Відновити (замінить дані на цьому телефоні)</button></div></details>`};
 
 /* ---------- модальні вікна ---------- */
 function modal(title,body,btns){$('#mdl').innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${h(title)}"><div class="mh"><h3>${h(title)}</h3><button class="x" data-a="close" aria-label="Закрити">×</button></div><form class="mb" id="mf">${body}<div class="btns" id="mbtn"></div></form></div>`;
@@ -713,7 +723,9 @@ const A={
   svcDel:b=>{b.closest('.svc2').remove();rerenderRows()},
   catSave:()=>{const sp=id=>[...new Set(fv(id).split('\n').map(s=>s.trim()).filter(Boolean))];const e=sp('cExp'),i=sp('cInc');if(!e.length||!i.length)return toast('Потрібна хоча б одна категорія');S.cfg.exp=e;S.cfg.inc=i;saveCfg('cats');render();toast('Категорії збережено')},
   copyJson:()=>copy(JSON.stringify(snap()),'Резервну копію скопійовано'),
-  dlJson:()=>dl('budget-'+today()+'.json',JSON.stringify(snap()),'application/json'),
+  bkSave:()=>backupNow(),
+  bkPw:()=>pwModal(),
+  bkHeld:()=>restoreModal([S.myCopy,...Object.values(S.vaults)].filter(Boolean),'Захищені копії, що зберігаються на цьому телефоні після синхронізацій.'),
   dlCsv:()=>dl('budget-'+today()+'.csv','\ufeff'+csv(),'text/csv'),
   meSave:()=>{ME.name=fv('meN').trim()||'Я';ME.role=fv('meR');LS.set('me',ME);render();toast('Збережено')},
   sync:()=>syncOpen(),
@@ -747,7 +759,66 @@ function status(){$('#st').textContent=ME.last?'Синхр. '+fd(ds(new Date(ME.
 function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';return ['Дата;Тип;Сума;Категорія;Рахунок;Куди;Коментар;Хто',...allTx().sort((a,b)=>a.d<b.d?-1:1).map(t=>[t.d,{e:'Витрата',i:'Дохід',x:'Переказ'}[t.t],String(t.a).replace('.',','),t.c||'',accName(t.acc),t.to?accName(t.to):'',t.n||'',t.by||''].map(q).join(';'))].join('\n')}
 function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 document.addEventListener('change',e=>{if(e.target.matches('.svc2 [data-f=type]'))rerenderRows()});
+document.addEventListener('change',e=>{if(e.target.id!=='bkF'||!e.target.files[0])return;const f=e.target.files[0];e.target.value='';
+  f.text().then(t=>{let d;try{d=JSON.parse(t)}catch(x){return toast('Це не схоже на резервну копію')}
+    if(d&&d.type==='moi-biudzhet-backup'&&Array.isArray(d.vaults))return restoreModal(d.vaults,'Файл копії від '+fd(ds(new Date(d.u)))+' '+new Date(d.u).getFullYear()+'.');
+    if(d&&d.cfg&&d.months){$('#imp').value=t;$('#view details').open=true;return toast('Це стара незашифрована копія. Натисніть «Відновити» в «Інші способи».')}
+    toast('Це не схоже на резервну копію')})});
 document.addEventListener('change',e=>{if(e.target.id==='impF'&&e.target.files[0]){e.target.files[0].text().then(t=>{$('#imp').value=t;toast('Файл прочитано. Натисніть «Відновити».')})}});
+
+/* ---------- шифрована резервна копія ---------- */
+// Дані кожної людини шифруються її паролем (PBKDF2 + AES-GCM). В одному файлі копії лежать
+// зашифровані дані обох; при відновленні пароль сам визначає, чиї дані повернути.
+const TE=new TextEncoder(),TD=new TextDecoder();
+const vE=u=>{const a=new Uint8Array(u);let b='';for(let i=0;i<a.length;i+=8192)b+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(b)};
+const vD=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+let VK=null;
+async function deriveKey(pw,salt){const base=await crypto.subtle.importKey('raw',TE.encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['encrypt','decrypt'])}
+async function loadVK(){const v=LS.get('vk');if(v&&v.k&&window.crypto?.subtle)VK={salt:v.salt,key:await crypto.subtle.importKey('raw',vD(v.k),'AES-GCM',true,['encrypt','decrypt'])}}
+async function useKey(key,salt){VK={salt,key};LS.set('vk',{salt,k:vE(await crypto.subtle.exportKey('raw',key))})}
+async function setPassword(pw){const salt=crypto.getRandomValues(new Uint8Array(16));await useKey(await deriveKey(pw,salt),vE(salt))}
+async function sealMine(){if(!VK)return null;const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data={...snap(),peers:undefined,vaults:undefined,myCopy:undefined,me:{name:ME.name,role:ME.role}};
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},VK.key,TE.encode(JSON.stringify(data)));
+  return{name:ME.name,u:Date.now(),n:allTx().length,salt:VK.salt,iv:vE(iv),ct:vE(ct)}}
+async function openVault(v,pw){try{const key=await deriveKey(pw,vD(v.salt));const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:vD(v.iv)},key,vD(v.ct));return{data:JSON.parse(TD.decode(pt)),key}}catch(e){return null}}
+function keepVaults(list){for(const v of list||[]){if(!v||!v.name||!v.ct)continue;
+  if(v.name===ME.name){if(!S.myCopy||v.u>S.myCopy.u)S.myCopy=v}
+  else if(!S.vaults[v.name]||v.u>S.vaults[v.name].u)S.vaults[v.name]=v}}
+function pwModal(then){const has=!!VK;
+  modal(has?'Змінити пароль копії':'Пароль резервної копії',`
+  <p class="hint" style="margin:0">Цим паролем шифруються ваші дані в резервній копії і в копії на телефоні іншої людини. Без пароля файл нічого не покаже. <b>Запишіть пароль:</b> якщо його забути, відновити копію неможливо.</p>
+  <label class="f">Новий пароль<input id="pw1" type="password" autocomplete="new-password" minlength="6"></label>
+  <label class="f">Ще раз<input id="pw2" type="password" autocomplete="new-password"></label><p class="hint neg" id="pwE" style="margin:0"></p>`,
+  [{t:'Зберегти пароль',c:'pri',sub:1,f:async()=>{const a=fv('pw1'),b=fv('pw2');
+    if(a.length<6)return $('#pwE').textContent='Щонайменше 6 символів.';if(a!==b)return $('#pwE').textContent='Паролі не збігаються.';
+    $('#pwE').textContent='Зберігаємо…';await setPassword(a);close();render();toast('Пароль збережено');if(then)then()}}])}
+let bkFile=null;
+async function backupNow(){if(!window.crypto?.subtle)return toast('Шифрування доступне лише на сторінці, відкритій через https');
+  if(!VK)return pwModal(backupNow);
+  const mine=await sealMine(),file={type:'moi-biudzhet-backup',v:1,u:Date.now(),vaults:[mine,...Object.values(S.vaults)]};
+  const name='Мій-бюджет-копія-'+today()+'.txt',text=JSON.stringify(file);bkFile=new File([text],name,{type:'text/plain'});
+  const ok=()=>{LS.set('lastBk',Date.now());render();toast('Копію збережено')};
+  if(navigator.canShare&&navigator.canShare({files:[bkFile]})){
+    try{await navigator.share({files:[bkFile],title:'Мій бюджет: резервна копія'});return ok()}catch(e){if(e.name==='AbortError')return;
+      return modal('Резервна копія',`<p>Файл готовий. Натисніть кнопку і виберіть, куди зберегти: iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`,
+        [{t:'Зберегти файл',c:'pri',f:async()=>{try{await navigator.share({files:[bkFile],title:'Мій бюджет: резервна копія'});close();ok()}catch(x){if(x.name!=='AbortError'){close();dl(name,text,'text/plain');ok()}}}}])}}
+  dl(name,text,'text/plain');ok()}
+function restoreModal(vaults,src){
+  modal('Відновлення з копії',`<p style="margin:0">${src}</p>
+  <label class="f">Пароль резервної копії<input id="rP" type="password" autocomplete="current-password"></label>
+  <p class="hint" id="rH" style="margin:0">За паролем застосунок сам знайде, чиї це дані.</p>`,
+  [{t:'Розшифрувати',c:'pri',sub:1,f:async()=>{const pw=fv('rP');if(!pw)return;$('#rH').textContent='Перевіряємо…';
+    for(const v of vaults){const r=await openVault(v,pw);if(r)return confirmRestore(r,v,vaults)}
+    $('#rH').textContent='Пароль не підходить до жодної копії.'}}])}
+function confirmRestore(r,v,vaults){const d=r.data,n=Object.values(d.months||{}).flat().length,here=allTx().length;
+  modal('Відновити дані «'+v.name+'»?',`<p style="margin:0">Знайдено дані <b>«${h(v.name)}»</b> станом на <b>${fd(ds(new Date(v.u)))} ${new Date(v.u).getFullYear()}</b>: записів ${n}, рахунків ${(d.cfg?.accs||[]).length}.</p>
+  ${here?`<p class="neg" style="margin:0">Дані на цьому телефоні (записів: ${here}) буде замінено.</p>`:''}`,
+  [{t:'Відновити',c:'pri',f:async e=>{if(here&&!e.dataset.sure){e.dataset.sure=1;e.textContent='Точно? Натисніть ще раз';return}
+    S.cfg=fixCfg(d.cfg);S.cfgU=d.cfgU||{};S.months=d.months||{};S.meters=fixMeters(d.meters);S.dead=d.dead||{};
+    if(d.me&&d.me.name){ME.name=d.me.name;ME.role=d.me.role||ME.role;LS.set('me',ME)}
+    await useKey(r.key,v.salt);S.myCopy=null;delete S.vaults[ME.name];keepVaults(vaults.filter(x=>x!==v&&x.name!==ME.name));persist();close();render();toast('Дані відновлено')}}])}
 
 /* ---------- синхронізація: лише місячні підсумки + спільне житло ---------- */
 // Підсумки власних записів за місяць: витрачено, заробили, погашено боргу. Записи й рахунки не передаються.
@@ -758,7 +829,8 @@ function mySum(){const o={};
     else if(acc(t.to)?.type==='credit'&&acc(t.acc)?.type!=='credit')r.d+=t.a}
   const from=addM(mk(today()),-12),out={};
   for(const[k,v]of Object.entries(o))if(k>=from)out[k]={e:Math.round(v.e),i:Math.round(v.i),d:Math.round(v.d)};return out}
-function syncPayload(){return{v:3,from:ME.name,role:ME.role,sum:mySum(),
+async function syncPayload(){let mine=null;try{mine=await sealMine()}catch(e){}
+  return{v:3,from:ME.name,role:ME.role,sum:mySum(),vaults:[mine,...Object.values(S.vaults)].filter(Boolean),
   homes:S.cfg.homes.map(x=>({...x,acc:''})),meters:S.meters,
   dead:Object.fromEntries(Object.entries(S.dead).filter(([k])=>k.startsWith('homes:')||k.startsWith('m:')))}}
 function merge(R){
@@ -775,7 +847,8 @@ function merge(R){
   S.cfg.homes=Object.values(hm).filter(x=>!(dead['homes:'+x.id]>=(x.u||0)));
   S.meters=Object.values(mm).filter(x=>!(dead['m:'+x.h+'|'+x.m]>=(x.u||0)));
   S.dead=dead;S.peers={...S.peers,[R.from]:{u:Date.now(),s:R.sum||{}}};
-  return{hc,mc}}
+  const had=S.myCopy?.u;keepVaults(R.vaults);
+  return{hc,mc,mine:S.myCopy&&S.myCopy.u!==had?S.myCopy:null,theirs:(R.vaults||[]).some(v=>v&&v.name===R.from)}}
 function famHTML(m){const ps=Object.entries(S.peers||{});
   if(!ps.length)return '<p class="hint">Після синхронізації з іншим телефоном тут з’являться спільні підсумки за місяць: скільки кожен витратив, заробив і погасив боргу. Записи й рахунки між телефонами не передаються.</p>';
   const z={e:0,i:0,d:0},rows=[[ME.name,mySum()[m]||z],...ps.map(([n,p])=>[n,(p.s||{})[m]||z])];
@@ -881,14 +954,19 @@ async function scanStart(){try{
 function wire(ch){const st=SY;st.ch=ch;st.buf=[];st.got=null;st.peerOk=false;
   ch.onopen=async()=>{if(st.dead)return;clearTimeout(st.timer);if(st.stream){st.stream.getTracks().forEach(t=>t.stop());st.stream=null}
     syStep('<p>З’єднано. Обмінюємося даними…</p>');
-    const data=JSON.stringify(syncPayload()),N=16000,n=Math.ceil(data.length/N)||1;
+    const data=JSON.stringify(await syncPayload()),N=16000,n=Math.ceil(data.length/N)||1;
     for(let i=0;i<n;i++){while(ch.bufferedAmount>1e6)await new Promise(r=>setTimeout(r,30));if(ch.readyState!=='open')return;ch.send(JSON.stringify({k:'c',i,n,d:data.slice(i*N,(i+1)*N)}))}};
   ch.onmessage=e=>{if(st.dead)return;let m;try{m=JSON.parse(e.data)}catch(x){return}
     if(m.k==='c'){st.buf[m.i]=m.d;if(st.buf.filter(x=>x!=null).length===m.n){try{const R=JSON.parse(st.buf.join(''));st.got=merge(R);st.from=R.from;st.peerRole=R.role;persist();flush();render();ch.send(JSON.stringify({k:'ok'}))}catch(x){syFail(x);return}done()}}
     if(m.k==='ok'){st.peerOk=true;done()}};
   const done=()=>{if(!st.got||!st.peerOk||st.done)return;st.done=true;ME.last=Date.now();ME.peer=st.from||'';LS.set('me',ME);render();
-    const g=st.got;syStep(`<p class="ok pos">Синхронізовано ✓</p><p>З телефоном «${h(st.from||'?')}». Отримано підсумки за місяці. Житло: змін <b>${g.hc}</b>, показників лічильників: <b>${g.mc}</b>.</p><div class="btns"><button class="btn pri" type="button" id="syClose">Готово</button></div>`);
-    $('#syClose').onclick=close;setTimeout(()=>{if(SY===st)close()},4000)};
+    const g=st.got,offer=g.mine&&!allTx().length;
+    syStep(`<p class="ok pos">Синхронізовано ✓</p><p>З телефоном «${h(st.from||'?')}». Отримано підсумки за місяці. Житло: змін <b>${g.hc}</b>, показників лічильників: <b>${g.mc}</b>.</p>
+    ${offer?`<p><b>На телефоні «${h(st.from||'?')}» знайдено вашу захищену копію</b> від ${fd(ds(new Date(g.mine.u)))}. Відновити з неї ваші дані?</p>`:''}
+    ${!VK?'<p class="hint">Порада: задайте пароль резервної копії у «Ще», тоді інший телефон зберігатиме зашифровану копію ваших даних.</p>':''}
+    <div class="btns">${offer?'<button class="btn pri" type="button" id="syRest">Відновити</button>':''}<button class="btn${offer?'':' pri'}" type="button" id="syClose">Готово</button></div>`);
+    $('#syClose').onclick=close;if(offer)$('#syRest').onclick=()=>{const v=S.myCopy;syncStop();restoreModal([v],'Копія ваших даних з телефона «'+h(st.from||'?')+'» від '+fd(ds(new Date(v.u)))+'.')};
+    if(!offer)setTimeout(()=>{if(SY===st)close()},VK?4000:8000)};
 }
 
 /* ---------- старт ---------- */
@@ -896,8 +974,8 @@ render();
 (async()=>{const me=LS.get('me');if(me)ME=Object.assign(ME,me);
   let st=null;try{await IDB.open();st=await IDB.get('state')}catch(e){}
   if(!st)st=LS.get('state');
-  if(st){S.cfg=fixCfg(st.cfg);S.cfgU=st.cfgU||{};S.months=st.months||{};S.meters=fixMeters(st.meters);S.dead=st.dead||{};S.peers=st.peers||{}}
-  uh=LS.get('uh')||'';
+  if(st){S.cfg=fixCfg(st.cfg);S.cfgU=st.cfgU||{};S.months=st.months||{};S.meters=fixMeters(st.meters);S.dead=st.dead||{};S.peers=st.peers||{};S.vaults=st.vaults||{};S.myCopy=st.myCopy||null}
+  uh=LS.get('uh')||'';try{await loadVK()}catch(e){}
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
