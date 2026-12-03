@@ -20,12 +20,12 @@ main{padding:8px 16px 48px}
 .motto span{background:linear-gradient(transparent 60%,var(--yel-soft) 60%);padding:0 2px}
 h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:36px 0 10px;font-weight:700}
 /* три кошики */
-.pots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.pot{border:1px solid var(--line);border-radius:16px;padding:14px 12px;background:var(--card);text-align:center}
-.pot .e{font-size:28px;line-height:1}
-.pot b{display:block;font-size:17px;margin:6px 0 2px}
+.pots{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.pot{display:flex;gap:10px;align-items:flex-start;border-left:3px solid var(--line);padding:2px 0 2px 12px;cursor:default}
+.pot .e{font-size:22px;line-height:1.2}
+.pot b{display:block;font-size:17px;margin:0 0 2px}
 .pot p{margin:0;font-size:14px;color:var(--mut);line-height:1.4}
-.pot.ours{background:var(--yel-soft);border-color:var(--yel)}
+.pot.ours{border-left-color:var(--yel)}
 /* правила */
 .rules{list-style:none;padding:0;margin:0;counter-reset:r}
 .rules>li{counter-increment:r;position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 16px 16px 64px;margin:12px 0}
@@ -57,7 +57,7 @@ h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)
 .btn{display:block;text-align:center;padding:14px;border-radius:12px;font-weight:600;text-decoration:none;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .btn.pri{background:var(--yel);border-color:var(--yel);color:#101418}
 footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
-@media (max-width:540px){.pots{grid-template-columns:1fr}.pot{display:flex;gap:12px;align-items:center;text-align:left}.pot b{margin:0}.do{grid-template-columns:1fr}.rhythm .when{width:76px}.rules>li{padding-left:58px}}
+@media (max-width:540px){.pots{grid-template-columns:1fr;gap:14px}.do{grid-template-columns:1fr}.rhythm .when{width:76px}.rules>li{padding-left:58px}}
 </style>
 </head>
 <body>
