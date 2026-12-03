@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffd84a">
+<title>Наші правила бюджету</title>
+<style>
+:root{--bg:#ffffff;--ink:#101418;--mut:#5b6672;--line:#e3e7eb;--card:#f5f7f9;--yel:#ffd84a;--yel-soft:#fff6cc;--red:#b8322a;--grn:#1b7a4b;--blu:#2a62b8}
+@media (prefers-color-scheme:dark){:root{--bg:#101418;--ink:#e8ecf0;--mut:#97a3af;--line:#252e38;--card:#171d24;--yel-soft:#2b2610;--red:#ff8073;--grn:#5fd39a;--blu:#7fb0ff}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{background:var(--yel);color:#101418;padding:calc(28px + env(safe-area-inset-top)) 16px 30px;text-align:center}
+header .in,main{max-width:680px;margin:0 auto}
+header h1{margin:0 0 8px;font-size:30px;line-height:1.15;letter-spacing:-.01em}
+header p{margin:0 auto;font-size:16px;opacity:.85;max-width:460px}
+main{padding:8px 16px 48px}
+.motto{text-align:center;font-size:19px;font-weight:600;margin:26px 8px 6px;line-height:1.4}
+.motto span{background:linear-gradient(transparent 60%,var(--yel-soft) 60%);padding:0 2px}
+h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:36px 0 10px;font-weight:700}
+/* три кошики */
+.pots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pot{border:1px solid var(--line);border-radius:16px;padding:14px 12px;background:var(--card);text-align:center}
+.pot .e{font-size:28px;line-height:1}
+.pot b{display:block;font-size:17px;margin:6px 0 2px}
+.pot p{margin:0;font-size:14px;color:var(--mut);line-height:1.4}
+.pot.ours{background:var(--yel-soft);border-color:var(--yel)}
+/* правила */
+.rules{list-style:none;padding:0;margin:0;counter-reset:r}
+.rules>li{counter-increment:r;position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 16px 16px 64px;margin:12px 0}
+.rules>li::before{content:counter(r);position:absolute;left:16px;top:16px;width:34px;height:34px;border-radius:50%;background:var(--yel);color:#101418;font-weight:800;display:flex;align-items:center;justify-content:center}
+.rules b.h{display:block;font-size:18px;line-height:1.3;margin-bottom:4px}
+.rules p{margin:4px 0 0;color:var(--ink)}
+.rules .in-app{display:block;margin-top:8px;font-size:14px;color:var(--mut)}
+.rules .in-app::before{content:"У застосунку: ";font-weight:600;color:var(--ink)}
+.fill{display:inline-block;min-width:84px;border-bottom:2px dashed var(--mut);text-align:center;color:var(--mut);font-size:14px;padding:0 4px}
+/* так / ні */
+.do{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.do div{border-radius:16px;padding:14px 16px;border:1px solid var(--line)}
+.do h3{margin:0 0 6px;font-size:16px}
+.do ul{margin:0;padding-left:20px}
+.do li{margin:4px 0;font-size:15px}
+.do .yes{background:var(--card)}
+.do .yes h3{color:var(--grn)}
+.do .no{background:var(--card)}
+.do .no h3{color:var(--red)}
+/* ритм */
+.rhythm{display:grid;gap:10px}
+.rhythm div{display:flex;gap:14px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:14px}
+.rhythm .when{flex:none;width:92px;font-weight:700}
+.rhythm .what{font-size:15px}
+.quote{margin:30px 0 0;padding:18px 20px;border-radius:16px;background:var(--yel-soft);border-left:5px solid var(--yel);font-size:17px;line-height:1.5}
+.sign{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+.sign div{border-top:2px solid var(--line);padding-top:6px;color:var(--mut);font-size:14px;text-align:center}
+.links{display:grid;gap:10px;margin-top:32px}
+.btn{display:block;text-align:center;padding:14px;border-radius:12px;font-weight:600;text-decoration:none;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.btn.pri{background:var(--yel);border-color:var(--yel);color:#101418}
+footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
+@media (max-width:540px){.pots{grid-template-columns:1fr}.pot{display:flex;gap:12px;align-items:center;text-align:left}.pot b{margin:0}.do{grid-template-columns:1fr}.rhythm .when{width:76px}.rules>li{padding-left:58px}}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <h1>Наші правила бюджету</h1>
+  <p>Про гроші ми домовляємося заздалегідь, щоб потім не сперечатися.</p>
+</div></header>
+<main>
+
+<p class="motto"><span>Ми одна команда.</span> Бюджет допомагає нам вирішувати, а не шукає винних.</p>
+
+<h2>Три кошики грошей</h2>
+<div class="pots">
+  <div class="pot ours"><div class="e">🏠</div><div><b>Наші</b><p>Побут, їжа, дім, комуналка, спільні плани. Ведемо разом у застосунку.</p></div></div>
+  <div class="pot"><div class="e">🙋‍♂️</div><div><b>Мої</b><p>Кишенькові: витрачаю як хочу, без звітів.</p></div></div>
+  <div class="pot"><div class="e">🙋‍♀️</div><div><b>Твої</b><p>Кишенькові: витрачаєш як хочеш, без звітів.</p></div></div>
+</div>
+
+<h2>Правила</h2>
+<ol class="rules">
+  <li>
+    <b class="h">Кишенькові: без питань і коментарів</b>
+    <p>Кожен щомісяця отримує <span class="fill">сума</span> ₴ особистих грошей. Що з ними робити, вирішує лише власник. Не питаємо «а навіщо тобі це?».</p>
+    <span class="in-app">регулярні платежі «Кишенькові — я» і «Кишенькові — дружина» в день зарплати.</span>
+  </li>
+  <li>
+    <b class="h">Великі покупки обговорюємо заздалегідь</b>
+    <p>Будь-яку спільну покупку дорожчу за <span class="fill">сума</span> ₴ спершу обговорюємо. Не «дозвіл», а повага: це наші спільні гроші.</p>
+  </li>
+  <li>
+    <b class="h">Денний ліміт — компас, а не суддя</b>
+    <p>Вийшли за ліміт, значить, завтра трохи скромніше. Це не привід для з’ясування стосунків. Червоне число — сигнал для нас обох, а не провина когось одного.</p>
+  </li>
+  <li>
+    <b class="h">Дивимося на категорії, а не одне на одного</b>
+    <p>Хто частіше ходить у магазин, той і «витрачає більше», хоча купує для всіх. Тому не рахуємо, хто скільки витратив.</p>
+    <span class="in-app">блок «Хто скільки витратив» приховано (Ще → перемикач).</span>
+  </li>
+  <li>
+    <b class="h">Записуємо все спільне, одразу</b>
+    <p>Дві секунди після покупки: сума і категорія. Тоді цифри чесні, і нікому не треба згадувати ввечері, на що пішли гроші.</p>
+  </li>
+  <li>
+    <b class="h">Особисте лишається особистим</b>
+    <p>Особисті витрати й борги кожен веде сам, у власному обліку. У спільному бюджеті видно лише загальну суму, без подробиць.</p>
+  </li>
+  <li>
+    <b class="h">Запас на непередбачене</b>
+    <p>Тримаємо <span class="fill">сума</span> ₴ (або 5–10% бюджету) на непередбачене: ліки, ремонт, подарунок. Непередбачене не означає, що хтось винен.</p>
+  </li>
+  <li>
+    <b class="h">Спільна мета</b>
+    <p>Ми разом відкладаємо на <span class="fill" style="min-width:140px">мета</span> по <span class="fill">сума</span> ₴ на місяць. Економія — це не обмеження, а крок до цього.</p>
+    <span class="in-app">рахунок типу «Накопичення»: він не входить у денний ліміт.</span>
+  </li>
+  <li>
+    <b class="h">Сварки про гроші відкладаємо на 24 години</b>
+    <p>Якщо щось зачепило, не з’ясовуємо одразу. Повертаємося до цього наступного дня, спокійно, на тижневій розмові.</p>
+  </li>
+</ol>
+
+<h2>Так і ні</h2>
+<div class="do">
+  <div class="yes"><h3>✓ Так</h3><ul>
+    <li>«Давай подивимось, куди пішло більше»</li>
+    <li>«Цього місяця трохи перебрали, що зробимо?»</li>
+    <li>«Мені важливо купити X, що скажеш?»</li>
+    <li>Хвалити одне одного за економію</li>
+  </ul></div>
+  <div class="no"><h3>✕ Ні</h3><ul>
+    <li>«Це ти знову все витратила/витратив»</li>
+    <li>Коментувати чужі кишенькові</li>
+    <li>Ховати спільні витрати</li>
+    <li>Згадувати старі покупки в суперечці</li>
+  </ul></div>
+</div>
+
+<h2>Наш ритм</h2>
+<div class="rhythm">
+  <div><span class="when">Щодня</span><span class="what">Записуємо спільні витрати одразу після покупки.</span></div>
+  <div><span class="when">Щонеділі</span><span class="what">10–15 хвилин разом: синхронізуємо телефони, дивимося «Аналіз», плануємо тиждень. З чаєм, а не з претензіями.</span></div>
+  <div><span class="when">Зарплата</span><span class="what">Кишенькові на особисті картки, позначаємо «Отримано» і «Сплачено».</span></div>
+  <div><span class="when">Щомісяця</span><span class="what">Резервна копія. Перевіряємо, чи правила досі здаються чесними обом, і за потреби змінюємо їх.</span></div>
+</div>
+
+<div class="quote">Якщо правило перестало здаватися чесним одному з нас, це не порушення, а привід переглянути правило. Разом.</div>
+
+<div class="sign"><div>Я</div><div>Дружина</div></div>
+
+<div class="links">
+  <a class="btn pri" href="./">Відкрити застосунок</a>
+  <a class="btn" href="help.html">Як користуватися застосунком</a>
+</div>
+</main>
+<footer>Мій бюджет</footer>
+</body>
+</html>
