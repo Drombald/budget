@@ -198,7 +198,7 @@ const DEF={
   inc:['Зарплата','Підробіток','Кешбек','Повернення боргу','Інше'],
   accs:[{id:'cash',name:'Готівка',type:'cash',init:0},{id:'card',name:'Дебетова картка',type:'debit',init:0},
         {id:'cc',name:'Кредитка',type:'credit',init:0,limit:30000,rate:3.1,payBy:'',grace:62,minPct:5,minAbs:100,retro:true}],
-  incomes:[],rec:[],
+  incomes:[],rec:[],prefs:{hideWho:false},
   util:{area:50,people:2,remind:1,acc:'card',svc:[
     {id:'el',name:'Електроенергія',type:'meter',unit:'кВт·год',tariff:4.32},
     {id:'gas',name:'Газ',type:'meter',unit:'м³',tariff:7.96},
@@ -231,7 +231,7 @@ addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);flush()}});
 function saveCfg(sec){if(sec)S.cfgU[sec]=Date.now();persist()}
 function saveMonth(){persist()}
 function saveMeters(){persist()}
-function fixCfg(c){const o=Object.assign(clone(DEF),c||{});o.util=Object.assign(clone(DEF.util),o.util||{});return o}
+function fixCfg(c){const o=Object.assign(clone(DEF),c||{});o.util=Object.assign(clone(DEF.util),o.util||{});o.prefs=Object.assign(clone(DEF.prefs),o.prefs||{});return o}
 function banner(t){$('#bn').innerHTML=t?`<div class="banner">${t}</div>`:''}
 
 /* ---------- дані ---------- */
@@ -412,7 +412,7 @@ V.analysis=()=>{const td=today();am=am||mk(td);const m=am,pm=addM(m,-1),tx=txOf(
    <tr><td><b>На рахунках на кінець місяця</b></td><td class="n"><b class="${P.endBal<0?'neg':''}">${fmt(P.endBal)}</b></td></tr></tbody></table>
    <p class="hint">Рахується з поточного балансу, ще не отриманих доходів, неоплачених регулярних платежів і середнього темпу щоденних витрат.</p></div>`:''}
   <h2>Витрати за категоріями</h2>${cl.length?`<div>${cl.map(([k,v])=>`<div class="bar"><span>${h(k)}</span><span class="tr"><i style="width:${v/mx*100}%"></i></span><span class="v">${fmt(v)}${pc[k]?`<small class="${v>pc[k]?'neg':'pos'}">${v>pc[k]?'+':''}${pct(v,pc[k])}%</small>`:''}</span></div>`).join('')}</div>`:'<p class="empty">У цьому місяці витрат немає.</p>'}
-  ${MULTI?`<h2>Хто скільки витратив</h2>${(()=>{const g={};for(const t of tx)if(t.t==='e')g[t.by||'—']=(g[t.by||'—']||0)+t.a;const l=Object.entries(g).sort((a,b)=>b[1]-a[1]),mx2=l[0]?.[1]||1;return l.map(([k,v])=>`<div class="bar"><span>${h(k)}</span><span class="tr"><i style="width:${v/mx2*100}%"></i></span><span class="v">${fmt(v)}</span></div>`).join('')||'<p class="empty">Немає витрат.</p>'})()}`:''}
+  ${MULTI&&!S.cfg.prefs.hideWho?`<h2>Хто скільки витратив</h2>${(()=>{const g={};for(const t of tx)if(t.t==='e')g[t.by||'—']=(g[t.by||'—']||0)+t.a;const l=Object.entries(g).sort((a,b)=>b[1]-a[1]),mx2=l[0]?.[1]||1;return l.map(([k,v])=>`<div class="bar"><span>${h(k)}</span><span class="tr"><i style="width:${v/mx2*100}%"></i></span><span class="v">${fmt(v)}</span></div>`).join('')||'<p class="empty">Немає витрат.</p>'})()}`:''}
   <h2>Щоденні витрати</h2><p class="hint">Без регулярних платежів і комуналки. Максимум за день ${fmt(dmx)}.</p>
   <div class="cols" role="img" aria-label="Стовпчики витрат по днях">${daily.map((v,i)=>`<div class="${cur&&i+1===pd(td).getDate()?'td':''}" style="height:${v/dmx*100}%" title="${i+1}: ${fmt(v)}"></div>`).join('')}</div><div class="cl"><span>1</span><span>${Math.ceil(D/2)}</span><span>${D}</span></div>
   <h2>Останні 6 місяців</h2><div class="scroll"><table><thead><tr><th>Місяць</th><th class="n">Доходи</th><th class="n">Витрати</th><th class="n">Різниця</th></tr></thead><tbody>${six.map(r=>`<tr><td>${mName(r.x)}</td><td class="n">${fmt(r.i)}</td><td class="n">${fmt(r.e)}</td><td class="n ${r.i-r.e<0?'neg':'pos'}">${fmt(r.i-r.e)}</td></tr>`).join('')}</tbody></table></div>
@@ -463,6 +463,8 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   return `<h2>Цей телефон і синхронізація</h2><div class="grid"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
   <label class="f">Якщо запис змінили на обох телефонах одночасно, перемагає<select id="meR">${opt([['host','версія цього телефона'],['guest','версія іншого телефона']],ME.role)}</select></label></div>
   <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn pri" data-a="sync">Синхронізувати через Wi-Fi</button></div>
+  <label class="ck" style="margin-top:12px"><input type="checkbox" id="pHideWho"${c.prefs.hideWho?' checked':''}> Приховати блок «Хто скільки витратив» в «Аналізі»</label>
+  <p class="hint">Це налаштування спільне: після синхронізації воно застосується на обох телефонах.</p>
   <p class="hint">Усі дані зберігаються лише на цьому телефоні. Під час синхронізації телефони з’єднуються напряму через вашу Wi-Fi мережу, без серверів. ${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>
   <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v">${a.type==='credit'?'борг '+fmt(debt(a)):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div><div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button></div>
   <h2>Очікувані доходи</h2><p class="hint">Зарплата, аванс тощо. За ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
@@ -600,6 +602,7 @@ function people(){return [...new Set(allTx().map(t=>t.by).filter(Boolean))]}
 function status(){$('#st').textContent=ME.last?'Синхр. '+fd(ds(new Date(ME.last))):'Дані лише на цьому телефоні'}
 function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';return ['Дата;Тип;Сума;Категорія;Рахунок;Куди;Коментар;Хто',...allTx().sort((a,b)=>a.d<b.d?-1:1).map(t=>[t.d,{e:'Витрата',i:'Дохід',x:'Переказ'}[t.t],String(t.a).replace('.',','),t.c||'',accName(t.acc),t.to?accName(t.to):'',t.n||'',t.by||''].map(q).join(';'))].join('\n')}
 function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+document.addEventListener('change',e=>{if(e.target.id==='pHideWho'){S.cfg.prefs.hideWho=e.target.checked;saveCfg('prefs');toast(e.target.checked?'Блок приховано':'Блок показується')}});
 document.addEventListener('change',e=>{if(e.target.id==='impF'&&e.target.files[0]){e.target.files[0].text().then(t=>{$('#imp').value=t;toast('Файл прочитано. Натисніть «Відновити».')})}});
 
 /* ---------- злиття даних двох телефонів ---------- */
@@ -616,7 +619,7 @@ function merge(R){
   const meters=Object.values(mm).filter(x=>!(dead['m:'+x.m]>=(x.u||0)));
   const cfg=clone(S.cfg),rc=R.cfg||{};
   for(const sec of ['accs','incomes','rec']){const m={};for(const x of cfg[sec]||[])m[x.id]=x;for(const x of rc[sec]||[]){const l=m[x.id];if(!l||newer(x.u,l.u))m[x.id]=x}cfg[sec]=Object.values(m).filter(x=>!(dead[sec+':'+x.id]>=(x.u||0)))}
-  const cu={...S.cfgU},SEC={cats:['exp','inc'],util:['util']};
+  const cu={...S.cfgU},SEC={cats:['exp','inc'],util:['util'],prefs:['prefs']};
   for(const[sec,keys]of Object.entries(SEC)){const ru=(R.cfgU||{})[sec];if(ru&&newer(ru,cu[sec])){for(const k of keys)if(rc[k])cfg[k]=clone(rc[k]);cu[sec]=ru}}
   S.cfg=fixCfg(cfg);S.cfgU=cu;S.months=months;S.meters=meters;S.dead=dead;
   const after={};for(const t of allTx())after[t.id]=t.u||0;
