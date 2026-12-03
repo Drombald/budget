@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffd84a">
-<title>Мій бюджет: як користуватися</title>
+<title>Мій бюджет: інструкція</title>
 <style>
 :root{--bg:#ffffff;--ink:#101418;--mut:#5b6672;--line:#e3e7eb;--card:#f5f7f9;--yel:#ffd84a;--yel-soft:#fff6cc;--red:#b8322a;--grn:#1b7a4b;--key-ink:#101418}
 @media (prefers-color-scheme:dark){:root{--bg:#101418;--ink:#e8ecf0;--mut:#97a3af;--line:#252e38;--card:#171d24;--yel-soft:#2b2610;--red:#ff8073;--grn:#5fd39a}}
@@ -18,9 +18,9 @@ header p{margin:0;font-size:15px;opacity:.8}
 main{padding:8px 16px 48px}
 nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
 nav.toc a{display:inline-block;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:14px}
-h2{font-size:21px;margin:36px 0 10px;padding-top:4px;scroll-margin-top:12px;display:flex;align-items:center;gap:10px}
+h2{font-size:21px;margin:36px 0 10px;padding-top:4px;scroll-margin-top:76px;display:flex;align-items:center;gap:10px}
 h2 .n{flex:none;width:30px;height:30px;border-radius:50%;background:var(--yel);color:#101418;font-size:15px;display:inline-flex;align-items:center;justify-content:center}
-h3{font-size:17px;margin:20px 0 6px}
+h3{font-size:17px;margin:20px 0 6px;scroll-margin-top:76px}
 p{margin:8px 0}
 ol,ul{padding-left:22px;margin:8px 0}
 li{margin:5px 0}
@@ -46,17 +46,47 @@ a{color:inherit}
 .btn.pri{background:var(--yel);border-color:var(--yel);color:#101418}
 footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
 @media (max-width:520px){.tabs{grid-template-columns:repeat(2,1fr)}td:first-child{width:42%}}
+/* перемикач ОС */
+.osbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px}
+.osbar .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px}
+.osbar .lbl{font-size:14px;color:var(--mut)}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{border:0;background:none;color:var(--ink);font:600 15px inherit;padding:8px 16px;border-radius:999px;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--yel);color:#101418}
+html.ios .os-android,html.android .os-ios{display:none!important}
+.oschip{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--yel-soft);border:1px solid var(--yel);color:var(--ink);vertical-align:middle;margin-left:6px;font-weight:600}
+/* кроки встановлення */
+.steps{list-style:none;padding:0;margin:14px 0;counter-reset:s}
+.steps>li{counter-increment:s;position:relative;padding:14px 14px 14px 58px;margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.steps>li::before{content:counter(s);position:absolute;left:14px;top:14px;width:32px;height:32px;border-radius:50%;background:var(--yel);color:#101418;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps b.h{display:block;font-size:17px;margin-bottom:2px}
+.alt{font-size:14px;color:var(--mut);margin-top:6px}
+.ic{display:inline-flex;vertical-align:-6px;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--bg);align-items:center;justify-content:center}
+.ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.url{display:block;margin:10px 0;padding:12px;border-radius:12px;background:var(--bg);border:1px dashed var(--line);font:600 15px ui-monospace,Menlo,monospace;word-break:break-all;text-align:center}
 </style>
+<script>
+(function(){var q=new URLSearchParams(location.search).get('os'),s=null;try{s=localStorage.getItem('helpOS')}catch(e){}
+var ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+var os=(q==='ios'||q==='android')?q:(s==='ios'||s==='android')?s:(ios?'ios':'android');document.documentElement.className=os;})();
+</script>
 </head>
 <body>
 <header><div class="in">
-  <h1>Як користуватися «Мій бюджет»</h1>
-  <p>Облік витрат і доходів, кредитки, комуналка. Усе зберігається лише на вашому телефоні.</p>
+  <h1>Мій бюджет: інструкція</h1>
+  <p>Встановлення і користування. Виберіть свій телефон, і інструкція покаже лише те, що стосується вас.</p>
 </div></header>
+<div class="osbar"><div class="in"><span class="lbl">Мій телефон:</span>
+  <div class="seg" role="group" aria-label="Операційна система"><button type="button" data-os="android">Android</button><button type="button" data-os="ios">iPhone</button></div></div></div>
+<script>
+(function(){function set(os){document.documentElement.className=os;try{localStorage.setItem('helpOS',os)}catch(e){}
+document.querySelectorAll('.seg button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.os===os)})}
+document.querySelectorAll('.seg button').forEach(function(b){b.onclick=function(){set(b.dataset.os)}});set(document.documentElement.className||'android')})();
+</script>
 <main>
 
 <nav class="toc" aria-label="Зміст">
-  <a href="#start">Перший запуск</a><a href="#today">Щоденні записи</a><a href="#limit">Ліміт на день</a><a href="#history">Історія</a><a href="#analysis">Аналіз</a><a href="#cards">Кредитки</a><a href="#utilities">Житло</a><a href="#sync">Синхронізація</a><a href="#backup">Резервна копія</a><a href="#android">Android-застосунок</a><a href="#faq">Питання</a>
+  <a href="#install">Встановлення</a><a href="#start">Перший запуск</a><a href="#today">Щоденні записи</a><a href="#limit">Ліміт на день</a><a href="#history">Історія</a><a href="#analysis">Аналіз</a><a href="#cards">Кредитки</a><a href="#utilities">Житло</a><a href="#sync">Синхронізація</a><a href="#backup">Резервна копія</a><a href="#android" class="os-android">Віджет і сповіщення</a><a href="#reminders" class="os-ios">Нагадування</a><a href="#faq">Питання</a>
 </nav>
 
 <div class="card">
@@ -69,7 +99,57 @@ footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
     <div><b>Житло</b>квартири, оренда, лічильники</div>
     <div><b>Ще</b>налаштування, копії</div>
   </div>
-  <p class="mut">Ще не встановили на iPhone? Спершу прочитайте <a href="iphone.html">інструкцію для iPhone</a>. На Android є окремий <a href="#android">застосунок з віджетом і сповіщеннями</a>. Усі інструкції й правила також є в застосунку: <b>«Ще» → «Про застосунок»</b>.</p>
+  <p class="mut">Ще не встановили? Почніть з розділу <a href="#install">«Встановлення»</a>. Усі інструкції й правила також є в застосунку: <b>«Ще» → «Про застосунок»</b>.</p>
+</div>
+
+<h2 id="install"><span class="n">↓</span>Встановлення</h2>
+
+<div class="os-android">
+<p>На Android «Мій бюджет» встановлюється як звичайний застосунок з <b>віджетом</b> на головному екрані і <b>сповіщеннями</b>. Сам бюджет застосунок бере з сайту, тому оновлення приходять самі.</p>
+<div class="links" style="margin:14px 0"><a class="btn pri" href="moi-biudzhet.apk" download>Завантажити застосунок (APK, 27 КБ)</a></div>
+<ol class="steps">
+  <li><b class="h">Завантажте файл</b>Відкрийте цю сторінку на телефоні в Chrome і натисніть кнопку вище, а потім «Завантажити».</li>
+  <li><b class="h">Дозвольте встановлення</b>Відкрийте завантажений файл. Android попросить дозволити встановлення з цього джерела: «Налаштування» → увімкніть «Дозволити з цього джерела» → назад → <span class="k">Встановити</span>.
+    <div class="alt">Якщо Google Play Захист попередить про невідомого розробника, натисніть «Докладніше» → «Усе одно встановити». Застосунок не з Google Play, тому таке попередження нормальне.</div></li>
+  <li><b class="h">Дайте дозволи</b>Під час першого запуску застосунок одразу попросить <b>сповіщення</b> (нагадування) і <b>камеру</b> (QR-коди для синхронізації). Дозвольте обидва.</li>
+  <li><b class="h">Вкажіть своє ім’я</b>Вкладка <b>«Ще»</b> → ім’я (наприклад «Я») → «Зберегти». На іншому телефоні ім’я має бути інше.</li>
+  <li><b class="h">Додайте віджет</b>Довго натисніть на порожнє місце головного екрана → «Віджети» → «Мій бюджет». Детальніше в розділі <a href="#android">«Віджет і сповіщення»</a>.</li>
+</ol>
+<h3>Якщо раніше користувалися бюджетом у Chrome</h3>
+<p>У застосунку своє сховище, тому записи з Chrome треба перенести один раз:</p>
+<ol>
+  <li>У Chrome: <span class="t">Ще</span> → <span class="k">Зберегти копію в хмару</span>.</li>
+  <li>У застосунку: <span class="t">Ще</span> → <span class="t">Відновити з файлу</span> → виберіть цей файл → введіть пароль копії.</li>
+  <li>Далі користуйтеся лише застосунком, щоб записи не розходилися.</li>
+</ol>
+</div>
+
+<div class="os-ios">
+<div class="tip"><b>Чому саме так.</b> На iPhone «Мій бюджет» треба додати на Початковий екран і відкривати тільки з іконки. Якщо користуватися ним у звичайній вкладці Safari, iPhone може сам стерти записи через кілька днів, коли сайт не відкривали. Дані застосунку з іконки iPhone не стирає. Зробіть це <b>до</b> того, як почнете вносити записи.</div>
+<ol class="steps">
+  <li><b class="h">Відкрийте адресу саме в Safari</b>
+    <span class="url">https://drombald.github.io/budget/</span>
+    Якщо посилання прийшло в Telegram, Viber чи WhatsApp, воно відкриється всередині месенджера, а звідти встановити не вийде. Натисніть у ньому <span class="ic"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span> або значок компаса і виберіть <b>«Відкрити в Safari»</b>.
+    <div class="alt">Не відкривайте в режимі «Приватний доступ»: там дані не зберігаються.</div></li>
+  <li><b class="h">Натисніть «Поділитися»</b>
+    Квадрат зі стрілкою вгору <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/></svg></span> на панелі Safari.
+    <div class="alt">У новіших iOS спершу натисніть <span class="ic"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span> внизу праворуч, а потім «Поділитися».</div></li>
+  <li><b class="h">Виберіть «На Початковий екран»</b>
+    Прокрутіть список дій донизу.
+    <div class="alt">Залежно від версії iOS пункт може називатися трохи інакше, англійською «Add to Home Screen». Якщо його не видно, натисніть «Редагувати дії…» внизу списку і додайте його.</div></li>
+  <li><b class="h">Натисніть «Додати»</b>Назву «Мій бюджет» можна залишити. Якщо є перемикач <b>«Відкрити як вебпрограму»</b>, він має бути <b>увімкнений</b>.</li>
+  <li><b class="h">Відкривайте тільки з іконки</b>Закрийте вкладку в Safari. Застосунок з іконки відкривається на весь екран, без адресного рядка.</li>
+  <li><b class="h">Вкажіть своє ім’я</b>Вкладка <b>«Ще»</b> → ім’я (наприклад «Дружина») → «Зберегти». На іншому телефоні ім’я має бути інше.</li>
+</ol>
+<div class="warn"><b>Чого не робити:</b> не видаляйте іконку (разом з нею iPhone видалить усі записи); не вносьте записи у вкладці Safari (дані в Safari та в іконці зберігаються окремо); не очищайте «Історію і дані сайтів» Safari, не зробивши резервну копію.</div>
+<h3>Якщо вже вносили записи у вкладці Safari</h3>
+<ol>
+  <li>У вкладці Safari: «Ще» → «Інші способи» → <b>«Копіювати незашифровану копію як текст»</b>.</li>
+  <li>У застосунку з іконки: «Ще» → «Інші способи» → поле «або вставте текст копії» → вставте → <b>«Відновити»</b> (натисніть двічі).</li>
+  <li>Перевірте, що записи на місці, і закрийте вкладку Safari.</li>
+</ol>
+<h3>Камера для синхронізації</h3>
+<p>Під час першої синхронізації iPhone запитає доступ до камери: натисніть <b>«Дозволити»</b>. Якщо випадково відмовили: «Параметри» → «Програми» → Safari → «Камера» → «Запитувати» або «Дозволити», потім закрийте і знову відкрийте застосунок.</p>
 </div>
 
 <h2 id="start"><span class="n">1</span>Перший запуск: 5 хвилин налаштувань</h2>
@@ -179,7 +259,7 @@ footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
   <li>На обох натисніть <span class="k">Синхронізувати</span> угорі екрана.</li>
   <li>На одному телефоні виберіть <span class="t">Показати код</span>, на іншому <span class="t">Сканувати код</span>.</li>
   <li>Наведіть камеру другого телефона на QR-код першого. Тримайте на відстані 15–25 см, яскравість екрана краще підняти.</li>
-  <li>Другий телефон покаже код у відповідь. Перший має його зчитати. На Android перемикання відбувається само за сигналом ліхтарика. На iPhone натисніть <span class="t">Перейти до сканування відповіді</span> і наведіть камеру на код другого телефона.</li>
+  <li>Другий телефон покаже код у відповідь. Перший має його зчитати.<span class="os-android"> Зазвичай перемикання відбувається само за сигналом ліхтарика.</span><span class="os-ios"> Якщо ваш iPhone показував перший код, натисніть <span class="t">Перейти до сканування відповіді</span> і наведіть камеру на код другого телефона: iPhone не бачить сигналу ліхтарика.</span></li>
   <li>З’явиться «З’єднано», а за кілька секунд «Синхронізовано ✓». Таблиця «Сім’я за місяць» в «Аналізі» оновиться.</li>
 </ol>
 <p class="mut">Якщо з’явилося «Різні версії застосунку», відкрийте застосунок з інтернетом на обох телефонах (іноді двічі), щоб він оновився, і спробуйте знову.</p>
@@ -194,11 +274,12 @@ footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
 <h3>2. Копія на телефоні іншої людини (автоматично)</h3>
 <p>Під час кожної синхронізації телефони обмінюються зашифрованими копіями даних одне одного. Інша людина їх не бачить і не може відкрити без вашого пароля: у неї видно лише рядок «Захищена копія „Я“ від 3 груд.».</p>
 <h3>3. Файл у хмарі (раз на місяць)</h3>
-<p><span class="t">Ще</span> → <span class="k">Зберегти копію в хмару</span> → відкриється меню «Поділитися» → виберіть iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram. В одному файлі лежать ваші дані і захищена копія даних іншої людини з останньої синхронізації.</p>
+<p><span class="t">Ще</span> → <span class="k">Зберегти копію в хмару</span> → відкриється меню «Поділитися» → виберіть <span class="os-ios">«Зберегти у Файли» → iCloud Drive</span><span class="os-android">Google Диск</span> або «Збережені» в Telegram. В одному файлі лежать ваші дані і захищена копія даних іншої людини з останньої синхронізації.</p>
 <ul>
-  <li><b>Файл завжди один:</b> «Мій-бюджет-копія.txt». iCloud і «Файли» запитають «Замінити?»: натисніть «Замінити». Google Диск через меню «Поділитися» кладе поруч новий файл з тією самою назвою, тож старий там можна видалити.</li>
+  <li><b>Файл завжди один:</b> «Мій-бюджет-копія.txt».<span class="os-ios"> «Файли» запитають «Замінити?»: натисніть «Замінити».</span><span class="os-android"> Google Диск кладе поруч новий файл з тією самою назвою, тож старий там можна видалити.</span></li>
   <li><b>Нагадування:</b> якщо копію не зберігали понад місяць, при відкритті застосунку саме з’явиться вікно «Час зберегти резервну копію», а на «Сьогодні» картка з кнопкою. «Пізніше» відкладає нагадування на 3 дні.</li>
-  <li><b>Сповіщення раз на місяць:</b> <span class="t">Ще</span> → <span class="t">Нагадування раз на місяць у календар</span>. На Android відкриється Google Календар з готовою подією: посилання в ній одразу відкриває вікно копії. На iPhone відкриється подія для «Календаря». Коли прийде сповіщення, відкрийте застосунок з іконки, і вікно копії з’явиться саме.</li>
+  <li class="os-ios"><b>Сповіщення раз на місяць:</b> див. розділ <a href="#reminders">«Нагадування»</a>.</li>
+  <li class="os-android"><b>Сповіщення раз на місяць</b> приходить саме: див. <a href="#android">«Віджет і сповіщення»</a>.</li>
 </ul>
 <h3>Якщо загубили телефон або дані стерлися</h3>
 <ol>
@@ -208,24 +289,8 @@ footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
 </ol>
 <p class="mut">Відновлення замінює дані на телефоні. Якщо на ньому вже є записи, застосунок попросить підтвердити двічі. Таблиця для Excel (незашифрована) лежить у «Ще» → «Інші способи».</p>
 
-<h2 id="android"><span class="n">10</span>Застосунок для Android</h2>
-<div class="warn"><b>Лише для Android.</b> На iPhone користуйтеся сайтом, доданим на Початковий екран: <a href="iphone.html">інструкція для iPhone</a>.</div>
-<p>Це той самий бюджет, але як звичайний застосунок: з <b>віджетом</b> на головному екрані і <b>сповіщеннями</b>. Сам бюджет застосунок бере з цього сайту, тому оновлення приходять самі.</p>
-<div class="links" style="margin:14px 0"><a class="btn pri" href="moi-biudzhet.apk" download>Завантажити застосунок (APK, 27 КБ)</a></div>
-<h3>Встановлення</h3>
-<ol>
-  <li>Відкрийте це посилання на телефоні в Chrome і натисніть «Завантажити».</li>
-  <li>Відкрийте завантажений файл. Android попросить дозволити встановлення з цього джерела: «Налаштування» → увімкніть «Дозволити з цього джерела» → назад → <span class="k">Встановити</span>.</li>
-  <li>Якщо Google Play Захист попередить про невідомого розробника, натисніть «Докладніше» → «Усе одно встановити». Застосунок не з Google Play, тому таке попередження нормальне.</li>
-  <li>Під час першого запуску застосунок одразу попросить усі дозволи: <b>сповіщення</b> (нагадування) і <b>камеру</b> (QR-коди для синхронізації). Дозвольте обидва.</li>
-</ol>
-<h3>Перенесення даних із Chrome у застосунок</h3>
-<p>У застосунку своє сховище, тому записи з Chrome треба перенести один раз:</p>
-<ol>
-  <li>У Chrome: <span class="t">Ще</span> → <span class="k">Зберегти копію в хмару</span>.</li>
-  <li>У застосунку: <span class="t">Ще</span> → <span class="t">Відновити з файлу</span> → виберіть цей файл → введіть пароль копії.</li>
-  <li>Після цього користуйтеся лише застосунком, щоб записи не розходилися.</li>
-</ol>
+<h2 id="android" class="os-android"><span class="n">10</span>Віджет і сповіщення</h2>
+<div class="os-android">
 <h3>Віджет</h3>
 <p>Довго натисніть на порожнє місце головного екрана → <b>«Віджети»</b> → <b>«Мій бюджет»</b> → перетягніть на екран. На віджеті видно «Можна витратити сьогодні», скільки вже витрачено, і кнопки категорій:</p>
 <ul>
@@ -244,7 +309,18 @@ footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
   <li>щоденне «Запишіть сьогоднішні витрати» і щотижневе «Синхронізуйте телефони».</li>
 </ul>
 <p>Дотик до сповіщення відкриває потрібний розділ, а нагадування про копію одразу відкриває вікно збереження. Сповіщення приходять, навіть коли застосунок закритий, і відновлюються після перезавантаження телефона.</p>
-<p class="mut">Синхронізація з iPhone дружини працює так само, як і з сайту: через QR-коди і спільний Wi-Fi.</p>
+<p class="mut">Синхронізація з iPhone працює так само: через QR-коди і спільний Wi-Fi.</p>
+</div>
+
+<h2 id="reminders" class="os-ios"><span class="n">10</span>Нагадування</h2>
+<div class="os-ios">
+<p>iPhone не дає сайтам надсилати сповіщення за розкладом, тому нагадування працюють так:</p>
+<ul>
+  <li><b>Усередині застосунку:</b> підказки на «Сьогодні» про оплати, кредитки й лічильники. Якщо резервну копію не зберігали понад місяць, при відкритті саме з’являється вікно «Час зберегти резервну копію».</li>
+  <li><b>Сповіщення раз на місяць:</b> <span class="t">Ще</span> → <span class="t">Нагадування раз на місяць у календар</span> → «Додати» в «Календарі». Коли прийде сповіщення, відкрийте застосунок <b>з іконки</b>, і вікно копії з’явиться саме.</li>
+</ul>
+<p class="mut">Віджет на головному екрані є лише в застосунку для Android.</p>
+</div>
 
 <h2 id="faq"><span class="n">11</span>Часті питання</h2>
 <h3>Як записати переказ одне одному?</h3>
@@ -260,7 +336,6 @@ footer{color:var(--mut);font-size:13px;text-align:center;padding:0 16px 32px}
 
 <div class="links">
   <a class="btn pri" href="./">Відкрити застосунок</a>
-  <a class="btn" href="iphone.html">Як правильно встановити на iPhone</a>
   <a class="btn" href="rules.html">Наші правила бюджету</a>
 </div>
 </main>

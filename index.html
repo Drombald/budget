@@ -617,8 +617,8 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   <h2>Про застосунок</h2><div class="list">
    <a class="it" href="help.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Як користуватися</div><div class="s">Повна інструкція по всіх вкладках</div></div><div class="v">›</div></a>
    <a class="it" href="rules.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Наші правила бюджету</div><div class="s">Домовленості сім’ї про гроші</div></div><div class="v">›</div></a>
-   <a class="it" href="iphone.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Встановлення на iPhone</div><div class="s">Як правильно додати на Початковий екран</div></div><div class="v">›</div></a>
-   ${AB||isIOS()?'':`<a class="it" href="help.html#android" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Застосунок для Android</div><div class="s">Віджет на головному екрані і сповіщення</div></div><div class="v">›</div></a>`}
+   <a class="it" href="help.html?os=ios#install" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Встановлення на iPhone</div><div class="s">Як правильно додати на Початковий екран</div></div><div class="v">›</div></a>
+   ${AB||isIOS()?'':`<a class="it" href="help.html?os=android#install" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Застосунок для Android</div><div class="s">Віджет на головному екрані і сповіщення</div></div><div class="v">›</div></a>`}
   </div><p class="hint">${AB?'Застосунок для Android. ':''}Дані зберігаються лише на цьому телефоні.</p>`};
 
 /* ---------- модальні вікна ---------- */
