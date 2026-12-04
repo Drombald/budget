@@ -158,6 +158,7 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
       <label class="f" id="qToW" hidden>Куди<select id="qTo"></select></label>
       <label class="f">Дата<input id="qDate" type="date"></label>
       <label class="f">Коментар<input id="qNote" list="qNotes" autocomplete="off" placeholder="необов’язково"></label>
+      <label class="f" id="qFeeW">Комісія, ₴<input id="qFee" inputmode="decimal" autocomplete="off" placeholder="необов’язково"></label>
     </div>
     <datalist id="qNotes"></datalist>
     <div class="btns"><button class="btn pri" data-a="qadd" id="qAdd">Додати</button></div>
@@ -417,7 +418,7 @@ function renderTop(){const P=plan(),over=P.left<0;
 function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
   document.querySelectorAll('[data-a=qt]').forEach(b=>b.classList.toggle('on',b.dataset.v===qType));
   $('#qHint').textContent=qType==='x'?'Переказ між своїми рахунками не є ні витратою, ні доходом.':'Введіть суму і натисніть категорію: запис одразу збережеться.';
-  $('#qCats').hidden=qType==='x';$('#qToW').hidden=qType!=='x';$('#qAdd').hidden=qType!=='x'&&!qCat;
+  $('#qCats').hidden=qType==='x';$('#qToW').hidden=qType!=='x';$('#qFeeW').hidden=qType==='i';$('#qAdd').hidden=qType!=='x'&&!qCat;
   $('#qCats').innerHTML=cats.slice().sort((a,b)=>(f[b]||0)-(f[a]||0)).map(x=>`<button class="chip${x===qCat?' on':''}" data-a="qc" data-v="${h(x)}">${h(x)}</button>`).join('');
   const tp={};if(qType==='e')for(const t of allTx())if(isVar(t)&&t.d>=addDays(today(),-60)){const k=t.c+'|'+t.a+'|'+(t.n||'');tp[k]=(tp[k]||0)+1}
   $('#qTpl').innerHTML=Object.entries(tp).filter(x=>x[1]>=3).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>{const[cc,a,n]=k.split('|');return `<button class="chip tp" data-a="qtpl" data-k="${h(k)}">${h(n||cc)} <small>${fmt(+a).replace(' ₴','')}</small></button>`}).join('');
@@ -426,10 +427,18 @@ function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
   if(!$('#qAcc').dataset.init){$('#qAcc').dataset.init=1;const l=LS.get('lastAcc');if(l&&acc(l))$('#qAcc').value=l;if($('#qTo').value===$('#qAcc').value&&c.accs[1])$('#qTo').value=c.accs.find(a=>a.id!==$('#qAcc').value).id}
   if(!$('#qDate').value)$('#qDate').value=today();
   const notes=[...new Set(allTx().filter(t=>t.n).slice(-300).map(t=>t.n))].slice(-60);$('#qNotes').innerHTML=notes.map(n=>`<option value="${h(n)}">`).join('')}
+// Комісія записується окремою витратою «Відсотки і комісії» з того самого рахунку, з якого пішли гроші.
+const FEE='Відсотки і комісії';
+function feeTx(t,fee){return{id:uid(),t:'e',a:Math.round(fee*100)/100,c:FEE,acc:t.acc,d:t.d,
+  n:'Комісія: '+(t.t==='x'?accName(t.acc)+' → '+accName(t.to):(t.n||t.c||'')),fee:t.id}}
+function addWithFee(t,fee){if(!(fee>0)||t.t==='i')return addTx(t);
+  if(!S.cfg.exp.includes(FEE))S.cfg.exp=[...S.cfg.exp,FEE];
+  const f=feeTx(t,fee);addTx(t,true);addTx(f,true);render();
+  toast((t.t==='x'?'Переказ':'Витрата')+' '+fmt(t.a,t.a%1?2:0)+' + комісія '+fmt(f.a,f.a%1?2:0),()=>{delTx(t);delTx(f);render()})}
 function quickAdd(cat){const a=num($('#qAmt').value);if(a<=0){$('#qAmt').focus();toast('Спершу введіть суму');return}
   const t={id:uid(),t:qType,a:Math.round(a*100)/100,acc:$('#qAcc').value,d:$('#qDate').value||today(),n:$('#qNote').value.trim()};
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
-  LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';qCat=null;addTx(t);$('#qAmt').focus()}
+  const fee=num($('#qFee').value);LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';$('#qFee').value='';qCat=null;addWithFee(t,fee);$('#qAmt').focus()}
 
 const V={};
 V.today=()=>{const P=plan(),td=P.td,m=P.m,c=S.cfg,tx=txOf(m).filter(t=>t.d===td).reverse();
@@ -659,14 +668,15 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
   <label class="f">${t.t==='x'?'Звідки':'Рахунок'}<select id="eAc">${accOpts(t.acc)}</select></label>
   <label class="f" id="eTw">Куди<select id="eTo">${accOpts(t.to)}</select></label>
   <label class="f">Дата<input id="eD" type="date" value="${h(t.d)}"></label>
-  <label class="f">Коментар<input id="eN" value="${h(t.n||'')}"></label>`,
+  <label class="f">Коментар<input id="eN" value="${h(t.n||'')}"></label>
+  ${isNew?'<label class="f" id="eFw">Комісія, ₴<input id="eF" inputmode="decimal" placeholder="необов’язково"></label>':''}`,
   [{t:'Зберегти',c:'pri',sub:1,f:()=>{const a=num(fv('eA'));if(a<=0){$('#eA').focus();return}
      const n={...t,t:fv('eT'),a:Math.round(a*100)/100,acc:fv('eAc'),d:fv('eD')||today(),n:fv('eN').trim()};
      if(n.t==='x'){n.to=fv('eTo');delete n.c;if(n.to===n.acc)return toast('Оберіть різні рахунки')}else{n.c=fv('eC');delete n.to}
-     close();if(isNew){addTx(n)}else{putTx(t,n);render();toast('Збережено')}}},
+     close();if(isNew){addWithFee(n,num(fv('eF')))}else{putTx(t,n);render();toast('Збережено')}}},
    ...(isNew?[]:[{t:'Видалити',c:'dng',f:()=>{close();delTx(t);render();toast('Запис видалено',()=>{t.u=Date.now();const m=mk(t.d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);render()})}}])]);
-  const sync=()=>{const ty=fv('eT');$('#eCw').hidden=ty==='x';$('#eTw').hidden=ty!=='x';$('#eC').innerHTML=catOpts(ty)};
-  $('#eT').onchange=sync;$('#eCw').hidden=t.t==='x';$('#eTw').hidden=t.t!=='x'}
+  const sync=()=>{const ty=fv('eT');$('#eCw').hidden=ty==='x';$('#eTw').hidden=ty!=='x';$('#eC').innerHTML=catOpts(ty);if($('#eFw'))$('#eFw').hidden=ty==='i'};
+  $('#eT').onchange=sync;$('#eCw').hidden=t.t==='x';$('#eTw').hidden=t.t!=='x';if($('#eFw'))$('#eFw').hidden=t.t==='i'}
 
 function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debit',init:0,limit:0,rate:3.1,payBy:'',grace:62,minPct:5,minAbs:100,retro:true};
   modal(isNew?'Новий рахунок':a.name,`
