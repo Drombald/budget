@@ -158,6 +158,8 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
     <div class="grid">
       <label class="f">Рахунок<select id="qAcc"></select></label>
       <label class="f" id="qToW" hidden>Куди<select id="qTo"></select></label>
+      <label class="f" id="qFaW" hidden><span id="qFaL">Сума у валюті</span><input id="qFa" inputmode="decimal" autocomplete="off"></label>
+      <label class="f" id="qFrW" hidden>Курс, ₴<input id="qFr" inputmode="decimal" autocomplete="off"></label>
       <label class="f">Дата<input id="qDate" type="date"></label>
       <label class="f">Коментар<input id="qNote" list="qNotes" autocomplete="off" placeholder="необов’язково"></label>
       <label class="f" id="qFeeW">Комісія, ₴<input id="qFee" inputmode="decimal" autocomplete="off" placeholder="необов’язково"><span class="hint" id="qFeeH" style="margin:0;font-weight:400"></span></label>
@@ -223,7 +225,7 @@ const ST={meter:'Лічильник',tier:'Лічильник зі ступен�
 const HR={own:'Власне, живемо тут',rent:'Знімаю',let:'Здаю'};
 const WH={own:[['me','Платимо постачальнику']],rent:[['ll','Платимо хазяїну'],['me','Платимо постачальнику самі']],let:[['bill','Платимо самі й виставляємо квартирантам'],['me','Платимо самі, не виставляємо'],['none','Квартиранти платять напряму']]};
 const WT={ll:'хазяїну',bill:'квартирантам',me:'постачальнику',none:'платять квартиранти'};
-const AT={cash:'Готівка',debit:'Дебетова картка',credit:'Кредитна картка',save:'Накопичення'};
+const AT={cash:'Готівка',debit:'Дебетова картка',credit:'Кредитна картка',save:'Накопичення',fx:'Валюта ($ / €)'};
 
 /* ---------- сховище: лише на цьому пристрої ---------- */
 const S={cfg:clone(DEF),cfgU:{},months:{},meters:[],dead:{},peers:{},vaults:{},myCopy:null,peerFT:{},ftDis:{}};
@@ -261,10 +263,12 @@ const txOf=m=>S.months[m]||[];
 const acc=id=>S.cfg.accs.find(a=>a.id===id);
 const accName=id=>acc(id)?.name||'—';
 const credits=()=>S.cfg.accs.filter(a=>a.type==='credit');
-function calcBal(){const b={};for(const a of S.cfg.accs)b[a.id]=+a.init||0;
-  for(const t of allTx()){if(t.t==='e')b[t.acc]=(b[t.acc]||0)-t.a;else if(t.t==='i')b[t.acc]=(b[t.acc]||0)+t.a;else{b[t.acc]=(b[t.acc]||0)-t.a;b[t.to]=(b[t.to]||0)+t.a}}return b}
+// Для валютних рахунків баланс ведеться у валюті: запис має t.fa (сума у валюті), а t.a — гривневий еквівалент
+function calcBal(){const b={},fxa=new Set(S.cfg.accs.filter(a=>a.type==='fx').map(a=>a.id));for(const a of S.cfg.accs)b[a.id]=+a.init||0;
+  const v=(t,id)=>fxa.has(id)?(+t.fa||0):t.a;
+  for(const t of allTx()){if(t.t==='e')b[t.acc]=(b[t.acc]||0)-v(t,t.acc);else if(t.t==='i')b[t.acc]=(b[t.acc]||0)+v(t,t.acc);else{b[t.acc]=(b[t.acc]||0)-v(t,t.acc);b[t.to]=(b[t.to]||0)+v(t,t.to)}}return b}
 const debt=a=>Math.max(0,-(BAL[a.id]||0));
-function addTx(t,quiet){t.u=Date.now();t.by=t.by||ME.name;const m=mk(t.d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);render();
+function addTx(t,quiet){fxFill(t);t.u=Date.now();t.by=t.by||ME.name;const m=mk(t.d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);render();
   if(!quiet)toast((t.t==='e'?'Витрата':t.t==='i'?'Дохід':'Переказ')+': '+(t.n||t.c||accName(t.to))+' '+fmt(t.a),()=>{delTx(t);render()})}
 function delTx(t){const m=mk(t.d);S.months[m]=txOf(m).filter(x=>x.id!==t.id);S.dead[t.id]=Date.now();saveMonth(m)}
 function putTx(old,nw){nw.u=Date.now();if(mk(old.d)===mk(nw.d)){const m=mk(nw.d);S.months[m]=txOf(m).map(x=>x.id===old.id?nw:x);saveMonth(m)}else{const om=mk(old.d);S.months[om]=txOf(om).filter(x=>x.id!==old.id);const m=mk(nw.d);(S.months[m]=S.months[m]||[]).push(nw);saveMonth(m)}}
@@ -352,6 +356,35 @@ function fxPanelHTML(){const due=fxDue();if(!due.length)return '';const curs=[..
   <div class="grid" style="margin-top:8px"><label class="f">Рахувати оренду за курсом<select id="fxBank">${opt([['best','найвигіднішим'],...Object.keys(FX.banks||{}).map(k=>[k,FXB[k]||k])],LS.get('fxBank')||'best')}</select></label></div>
   <p class="hint" style="margin:4px 0 0">Оновлено ${new Date(FX.t).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})}.${AB?'':' ПриватБанк і ПУМБ видно в застосунку для Android; тут — Монобанк і НБУ.'}</p></div>`}
 document.addEventListener('change',e=>{if(e.target.id==='fxBank'){LS.set('fxBank',e.target.value);render()}});
+// найкращий курс, за яким банк КУПУЄ валюту у вас (для продажу і оцінки валюти в гривнях)
+function fxBuy(cur){const B=FX?.banks||{};let best=null;for(const[k,v]of Object.entries(B)){if(k==='nbu')continue;const s=+v?.[cur]?.buy;if(s>0&&(!best||s>best.v))best={v:s,b:k}}
+  if(!best&&+B.nbu?.[cur]?.buy)best={v:+B.nbu[cur].buy,b:'nbu'};return best}
+const isFxAcc=id=>acc(id)?.type==='fx';
+const fxNeed=()=>fxDue().length>0||S.cfg.accs.some(a=>a.type==='fx');
+// гривневий еквівалент валютного рахунку (за курсом купівлі банком — скільки отримаєте, якщо продасте)
+const fxAccUAH=a=>{const r=fxBuy(a.cur)?.v||fxRate(a.cur)||0;return r2((BAL[a.id]||0)*r)};
+function fxFill(t){const fa=isFxAcc(t.acc)?acc(t.acc):t.t==='x'&&isFxAcc(t.to)?acc(t.to):null;if(!fa||+t.fa>0)return;
+  const r=fxRate(fa.cur)||fxBuy(fa.cur)?.v;if(r)t.fa=r2(t.a/r)}
+// середній курс купівлі: усі перекази гривень на валютний рахунок
+function fxAvg(a){const L=allTx().filter(t=>t.t==='x'&&t.to===a.id&&!isFxAcc(t.acc)&&+t.fa>0);const f=sum(L,t=>+t.fa);return f?r2(sum(L,t=>t.a)/f):null}
+function fxAccTxt(a){const c=CUR[a.cur]||'',bal=BAL[a.id]||0,u=fxAccUAH(a),av=fxAvg(a),buy=fxBuy(a.cur);
+  let s=`${nf(r2(bal))} ${c}${u?' ≈ '+fmt(u):''}`;
+  if(av)s+=` · <span class="mut">сер. курс купівлі ${fxRateTxt(av)}${buy?`, продати зараз ${fxRateTxt(buy.v)} (${buy.v>av?'<span class="pos">+'+fxRateTxt(buy.v-av)+' ₴/'+c+'</span>':'<span class="neg">'+fxRateTxt(buy.v-av)+' ₴/'+c+'</span>'})`:''}</span>`;
+  return s}
+// поля «Сума у валюті» і «Курс» у формах: хто з рахунків валютний і який курс підставити
+function fxSide(type,accId,toId){const A=acc(accId),T=acc(toId);
+  if(type==='x'&&T&&T.type==='fx'&&!(A&&A.type==='fx'))return{a:T,buy:true};
+  if(A&&A.type==='fx')return{a:A,buy:false,x:type==='x'};return null}
+function fxFormUpd(src,ids){const g=id=>document.getElementById(id);const s=fxSide(ids.type(),g(ids.acc).value,ids.to?g(ids.to).value:'');
+  g(ids.wa).hidden=g(ids.wr).hidden=!s;if(!s)return;const c=s.a.cur;g(ids.la).textContent='Сума у валюті, '+CUR[c];
+  const fr=g(ids.r),fa=g(ids.fa),am=g(ids.amt);
+  if(!fr.value.trim()){const r=s.buy?fxRate(c):(s.x?fxBuy(c)?.v:fxRate(c));if(r)fr.value=r}
+  const R=num(fr.value),F=num(fa.value),U=num(am.value);
+  if(src===ids.fa&&R&&F)am.value=r2(F*R);else if(src===ids.r&&R){if(F)am.value=r2(F*R);else if(U)fa.value=r2(U/R)}else if(src===ids.amt&&R&&U&&!F)fa.value=r2(U/R);else if(src===ids.amt&&R&&U&&F)fa.value=r2(U/R)}
+const QFX={type:()=>qType,acc:'qAcc',to:'qTo',wa:'qFaW',wr:'qFrW',la:'qFaL',fa:'qFa',r:'qFr',amt:'qAmt'};
+const EFX={type:()=>fv('eT'),acc:'eAc',to:'eTo',wa:'eFaW',wr:'eFrW',la:'eFaL',fa:'eFa',r:'eFr',amt:'eA'};
+document.addEventListener('input',e=>{const id=e.target.id;if(['qAmt','qFa','qFr'].includes(id))fxFormUpd(id,QFX);if(['eA','eFa','eFr'].includes(id)&&$('#eFa'))fxFormUpd(id,EFX)});
+document.addEventListener('change',e=>{const id=e.target.id;if(['qAcc','qTo'].includes(id)){$('#qFr').value='';fxFormUpd(id,QFX)}if(['eAc','eTo','eT'].includes(id)&&$('#eFa')){$('#eFr').value='';fxFormUpd(id,EFX)}});
 /* ---------- житло: кілька квартир, гнучкі тарифи ---------- */
 const isMeter=s=>s.type==='meter'||s.type==='tier'||s.type==='zone2';
 const homes=()=>S.cfg.homes;
@@ -452,7 +485,7 @@ const TABS=['today','history','analysis','cards','utilities','setup'];
 let qType='e',qCat=null,hf={q:'',t:'',c:'',a:'',m:'',w:''},am=null,um=null,uh='';
 const insHTML=a=>a.length?`<ul class="ins">${a.map(x=>`<li class="${x.l}">${x.t}</li>`).join('')}</ul>`:'<p class="empty">Поки що нічого важливого. Підказки з’являться, коли накопичаться записи.</p>';
 function txRow(t){const cat=t.t==='x'?accName(t.acc)+' → '+accName(t.to):t.c;
-  return `<div class="it" data-a="edit" data-id="${h(t.id)}" data-m="${h(mk(t.d))}"><div class="l"><div class="t">${h(t.n||cat)}</div><div class="s">${t.n?h(cat)+' · ':''}${t.t==='x'?'':h(accName(t.acc))}${MULTI&&t.by?' · '+h(t.by):''}</div></div><div class="v ${t.t==='e'?'neg':t.t==='i'?'pos':''}">${t.t==='e'?'−':t.t==='i'?'+':''}${fmt(t.a,t.a%1?2:0).replace('−','')}</div></div>`}
+  return `<div class="it" data-a="edit" data-id="${h(t.id)}" data-m="${h(mk(t.d))}"><div class="l"><div class="t">${h(t.n||cat)}</div><div class="s">${t.n?h(cat)+' · ':''}${t.t==='x'?'':h(accName(t.acc))}${+t.fa?' · '+nf(t.fa)+' '+(CUR[(acc(t.to)?.type==='fx'?acc(t.to):acc(t.acc))?.cur]||'')+' по '+fxRateTxt(t.a/t.fa):''}${MULTI&&t.by?' · '+h(t.by):''}</div></div><div class="v ${t.t==='e'?'neg':t.t==='i'?'pos':''}">${t.t==='e'?'−':t.t==='i'?'+':''}${fmt(t.a,t.a%1?2:0).replace('−','')}</div></div>`}
 
 // Пункти жовтої панелі «Сьогодні»: кожен можна показати або сховати в «Ще» (налаштування цього телефона)
 const TOPI={daily:'Денний ліміт',spent:'Витрачено сьогодні',liquid:'Гроші на рахунках',planned:'Відкладено на платежі',cash:'Готівка',debit:'Дебет (картки)',credit:'Кредит (борг по кредитках)'};
@@ -482,7 +515,7 @@ function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
   const opts=(sel,list)=>{const v=sel.value;sel.innerHTML=list.map(a=>`<option value="${h(a.id)}">${h(a.name)}</option>`).join('');if(list.some(a=>a.id===v))sel.value=v};
   opts($('#qAcc'),c.accs);opts($('#qTo'),c.accs);
   if(!$('#qAcc').dataset.init){$('#qAcc').dataset.init=1;const l=LS.get('lastAcc');if(l&&acc(l))$('#qAcc').value=l;if($('#qTo').value===$('#qAcc').value&&c.accs[1])$('#qTo').value=c.accs.find(a=>a.id!==$('#qAcc').value).id}
-  if(!$('#qDate').value)$('#qDate').value=today();qFeeUpd();
+  if(!$('#qDate').value)$('#qDate').value=today();qFeeUpd();fxFormUpd(null,QFX);
   const notes=[...new Set(allTx().filter(t=>t.n).slice(-300).map(t=>t.n))].slice(-60);$('#qNotes').innerHTML=notes.map(n=>`<option value="${h(n)}">`).join('')}
 // Комісія записується окремою витратою «Відсотки і комісії» з того самого рахунку, з якого пішли гроші.
 const FEE='Відсотки і комісії';
@@ -521,6 +554,7 @@ const isOut=t=>t.t==='x'||(t.t==='e'&&t.c===FT);
 const outUsed=(a,m,ex)=>{const co=fr(a).cashOnly;return sum(txOf(m).filter(t=>t.acc===a.id&&t.id!==ex&&isOut(t)&&(!co||(t.t==='x'&&isCashAcc(t.to)))),t=>t.a)};
 // Комісія за зняття / переказ з картки з урахуванням безкоштовного ліміту цього місяця
 function feeCalc(a,x,m,ex,to){if(!a||!a.fee||!(x>0))return null;const f=fr(a);
+  if(to&&acc(to)?.type==='fx')return{fee:0,base:0,left:0,used:0,desc:'купівля валюти: комісію, якщо була, впишіть вручну'};
   if(f.cashOnly&&!isCashAcc(to))return{fee:0,base:0,left:0,used:0,desc:'перекази на картки без комісії'};
   const used=outUsed(a,m||mk(today()),ex);
   const left=Math.max(0,(+f.free||0)-used),base=r2(Math.max(0,x-left));
@@ -532,7 +566,7 @@ function ruleText(a){if(!a.fee)return 'невідомо';const f=fr(a),p=[];
   p.push(`${nf(+f.pct||0)}%`);if(+f.fix)p.push('+ '+fmt(+f.fix));if(+f.min)p.push('мін. '+fmt(+f.min));p.push(f.mode==='in'?'з суми':'зверху');
   if(+f.free)p.push('без комісії до '+fmt(+f.free)+'/міс');if(f.cashOnly)p.push('лише за готівку');return p.join(', ')}
 // Скільки реально можна зняти чи переказати з картки з урахуванням комісії
-function canWithdraw(a){if(!a||a.type==='cash')return null;
+function canWithdraw(a){if(!a||a.type==='cash'||a.type==='fx')return null;
   const av=a.type==='credit'?(+a.limit?(+a.limit)-debt(a)-loanBlocked(a):null):(BAL[a.id]||0);if(av==null)return null;if(av<=0)return 0;
   if(!a.fee)return r2(av);const f=fr(a);
   if(f.mode==='in')return r2(Math.max(0,av-(feeCalc(a,av,null,null,'__cash')?.fee||0)));
@@ -740,8 +774,10 @@ function planHTML(){const P=pset(),D=debtsList(),totD=sum(D,d=>d.bal),debtMode=t
   ${debtMode?`<label class="ck" style="margin-top:8px"><input type="checkbox" data-pl="reserve"${P.reserve?' checked':''}> Резервувати суму за планом у денному ліміті</label>`:''}</div>`}
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.pl;if(!k)return;const P=S.cfg.plan=Object.assign({},pset());
   P[k]=e.target.type==='checkbox'?e.target.checked:['inc','exp','thr','goal','extra'].includes(k)?num(e.target.value):e.target.value;saveCfg();render()});
-function quickAdd(cat){const a=num($('#qAmt').value);if(a<=0){$('#qAmt').focus();toast('Спершу введіть суму');return}
+function quickAdd(cat){const fs=fxSide(qType,$('#qAcc').value,$('#qTo').value),fa0=num($('#qFa').value),fr0=num($('#qFr').value);
+  let a=num($('#qAmt').value);if(a<=0&&fs&&fa0>0&&fr0>0)a=fa0*fr0;if(a<=0){$('#qAmt').focus();toast('Спершу введіть суму');return}
   const t={id:uid(),t:qType,a:Math.round(a*100)/100,acc:$('#qAcc').value,d:$('#qDate').value||today(),n:$('#qNote').value.trim()};
+  if(fs){const fa=fa0>0?fa0:(fr0>0?a/fr0:0);if(fa>0){t.fa=r2(fa);t.rate=r2(a/fa)}$('#qFa').value='';$('#qFr').value=''}
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
   const fi=$('#qFee'),man=fi.dataset.man==='1';let fee=num(fi.value);
   if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d),null,t.to);fee=r?r.fee:0}
@@ -762,7 +798,7 @@ V.today=()=>{const P=plan(),td=P.td,m=P.m,c=S.cfg,tx=txOf(m).filter(t=>t.d===td)
   return `${fxPanelHTML()}${ftCard()}${bkDue()?`<div class="box" style="border-left:4px solid var(--yel)"><b>Час зберегти резервну копію</b><p class="hint" style="margin:4px 0 0">Минуло понад місяць. Копія зашифрована вашим паролем і замінить попередню в хмарі.</p><div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><button class="btn" data-a="bkLater">Пізніше</button></div></div>`:''}<h2>Сьогодні</h2>${tx.length?`<div class="list">${tx.map(txRow).join('')}</div>`:'<p class="empty">Сьогодні ще нічого не записано.</p>'}
   ${up.length?`<h2>Найближчі платежі й доходи</h2><div class="list">${up.map(u=>`<div class="it" style="cursor:default"><div class="l"><div class="t">${h(u.x.name)}</div><div class="s">${fd(u.d)}${u.d<td?' · прострочено':''} · ${h(accName(u.x.acc))}</div></div><div class="v ${u.k==='inc'||u.k==='hinc'?'pos':''}">${fmt(+u.x.amount)}</div>${u.k[0]==='h'?`<button class="btn sm" data-a="goHome" data-id="${h(u.x.id)}">Відкрити</button>`:`<button class="btn sm" data-a="mark" data-k="${u.k}" data-id="${h(u.x.id)}">${u.k==='inc'?'Отримано':'Сплачено'}</button>`}</div>`).join('')}</div>`:''}
   ${ins.length?`<h2>Підказки</h2>${insHTML(ins)}`:''}
-  <h2>Рахунки</h2>${dcHTML()}<div class="list" style="margin-top:12px">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}${cwTxt(a)}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='credit'?(debt(a)?'борг '+fmt(debt(a)):'боргу немає'):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div>`};
+  <h2>Рахунки</h2>${dcHTML()}<div class="list" style="margin-top:12px">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}${cwTxt(a)}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='credit'?(debt(a)?'борг '+fmt(debt(a)):'боргу немає'):a.type==='fx'?nf(r2(BAL[a.id]||0))+' '+(CUR[a.cur]||''):fmt(BAL[a.id]||0)}</div></div>${a.type==='fx'?`<div class="hint" style="margin:-6px 0 6px">${fxAccTxt(a)}</div>`:''}`).join('')}</div>`};
 
 V.history=()=>{const c=S.cfg,months=Object.keys(S.months).filter(k=>S.months[k].length).sort().reverse();
   const sel=(id,v,opts)=>`<select id="${id}">${opts.map(([k,l])=>`<option value="${h(k)}"${k===v?' selected':''}>${h(l)}</option>`).join('')}</select>`;
@@ -808,8 +844,8 @@ V.analysis=()=>{const td=today();am=am||mk(td);const m=am,pm=addM(m,-1),tx=txOf(
 
 // Великі підсумки: Дебет (готівка і дебетові картки), Кредит (борг по кредитках), різниця
 function dcHTML(){const A=S.cfg.accs,deb=sum(A.filter(a=>a.type==='cash'||a.type==='debit'),a=>BAL[a.id]||0),
-  sav=sum(A.filter(a=>a.type==='save'),a=>BAL[a.id]||0),cc=credits(),lr=loansRem(),cr=sum(cc,a=>debt(a))+lr,lim=sum(cc,a=>Math.max(0,(+a.limit||0)-debt(a)));
-  return `<div class="box kpis"><div class="kpi"><div class="c">Дебет</div><div class="n ${deb<0?'neg':'pos'}">${fmt(deb)}</div><div class="c">готівка і картки${sav?' · накопичення '+fmt(sav):''}</div></div>
+  sav=sum(A.filter(a=>a.type==='save'),a=>BAL[a.id]||0)+sum(A.filter(a=>a.type==='fx'),a=>fxAccUAH(a)),fxs=sum(A.filter(a=>a.type==='fx'),a=>fxAccUAH(a)),cc=credits(),lr=loansRem(),cr=sum(cc,a=>debt(a))+lr,lim=sum(cc,a=>Math.max(0,(+a.limit||0)-debt(a)));
+  return `<div class="box kpis"><div class="kpi"><div class="c">Дебет</div><div class="n ${deb<0?'neg':'pos'}">${fmt(deb)}</div><div class="c">готівка і картки${sav-fxs?' · накопичення '+fmt(sav-fxs):''}${fxs?' · валюта ≈ '+fmt(fxs):''}</div></div>
   <div class="kpi"><div class="c">Кредит</div><div class="n ${cr?'neg':''}">${fmt(cr)}</div><div class="c">${cr?(lr?'кредитки '+fmt(cr-lr)+' · розстрочки '+fmt(lr):'борг по кредитках'):(cc.length?'боргу немає':'кредиток немає')}${lim?' · доступно '+fmt(lim):''}</div></div>
   <div class="kpi"><div class="c">Різниця</div><div class="n ${deb+sav-cr<0?'neg':''}">${fmt(deb+sav-cr)}</div><div class="c">дебет${sav?' + накопичення':''} − кредит</div></div></div>
   ${(()=>{const L=A.filter(a=>a.type==='credit'||a.type==='debit').map(canWithdraw).filter(x=>x!=null);return L.length?`<p class="hint" style="margin:6px 2px 0">Реально можна зняти з карток (з урахуванням комісій): <b>${fmt(sum(L))}</b></p>`:''})()}`}
@@ -941,7 +977,7 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   <h2>Головний екран «Сьогодні»</h2><p class="hint">Що показувати в жовтій панелі під сумою «Можна витратити сьогодні». Налаштування лише для цього телефона.</p>
   <div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>
   ${notifHTML()}
-  <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v">${a.type==='credit'?'борг '+fmt(debt(a)):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div><div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button></div>
+  <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v">${a.type==='credit'?'борг '+fmt(debt(a)):a.type==='fx'?nf(r2(BAL[a.id]||0))+' '+(CUR[a.cur]||''):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div><div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button></div>
   <h2>Очікувані доходи</h2><p class="hint">Зарплата, аванс тощо. За ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
   <h2>Регулярні платежі</h2><p class="hint">Оренда, кредит, підписки, зв’язок. Вони резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>
   <h2>Категорії</h2><div class="grid"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>
@@ -983,17 +1019,21 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
   <label class="f" id="eCw">Категорія<select id="eC">${catOpts(t.t)}</select></label>
   <label class="f">${t.t==='x'?'Звідки':'Рахунок'}<select id="eAc">${accOpts(t.acc)}</select></label>
   <label class="f" id="eTw">Куди<select id="eTo">${accOpts(t.to)}</select></label>
+  <label class="f" id="eFaW" hidden><span id="eFaL">Сума у валюті</span><input id="eFa" inputmode="decimal" value="${h(t.fa||'')}"></label>
+  <label class="f" id="eFrW" hidden>Курс, ₴<input id="eFr" inputmode="decimal" value="${h(t.fa?r2(t.a/t.fa):'')}"></label>
   <label class="f">Дата<input id="eD" type="date" value="${h(t.d)}"></label>
   <label class="f">Коментар<input id="eN" value="${h(t.n||'')}"></label>
   ${isNew?'<label class="f" id="eFw">Комісія, ₴<input id="eF" inputmode="decimal" placeholder="необов’язково"><span class="hint" id="eFH" style="margin:0;font-weight:400"></span></label>':''}`,
   [{t:'Зберегти',c:'pri',sub:1,f:()=>{const a=num(fv('eA'));if(a<=0){$('#eA').focus();return}
      const n={...t,t:fv('eT'),a:Math.round(a*100)/100,acc:fv('eAc'),d:fv('eD')||today(),n:fv('eN').trim()};
      if(n.t==='x'){n.to=fv('eTo');delete n.c;if(n.to===n.acc)return toast('Оберіть різні рахунки')}else{n.c=fv('eC');delete n.to}
+     if(fxSide(n.t,n.acc,n.to)){const F=num(fv('eFa'))||(num(fv('eFr'))?n.a/num(fv('eFr')):0);if(F>0){n.fa=r2(F);n.rate=r2(n.a/F)}}else{delete n.fa;delete n.rate}
      const ef=$('#eF'),man=!!ef&&ef.dataset.man==='1';let fee=num(fv('eF'));if(isNew&&!man&&isOut(n)){const r=feeCalc(acc(n.acc),n.a,mk(n.d),null,n.to);fee=r?r.fee:0}
      close();window.__eFeeUpd=null;if(isNew){addWithFee(n,fee,man)}else{putTx(t,n);render();toast('Збережено')}}},
    ...(isNew?[]:[{t:'Видалити',c:'dng',f:()=>{close();delTx(t);render();toast('Запис видалено',()=>{t.u=Date.now();const m=mk(t.d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);render()})}}])]);
   const sync=()=>{const ty=fv('eT');$('#eCw').hidden=ty==='x';$('#eTw').hidden=ty!=='x';$('#eC').innerHTML=catOpts(ty);if($('#eFw'))$('#eFw').hidden=ty==='i'};
   $('#eT').onchange=sync;$('#eCw').hidden=t.t==='x';$('#eTw').hidden=t.t!=='x';if($('#eFw'))$('#eFw').hidden=t.t==='i';
+  fxFormUpd(null,EFX);
   window.__eFeeUpd=isNew?()=>feeHint(fv('eAc'),num(fv('eA')),fv('eT'),fv('eC'),$('#eF'),$('#eFH'),fv('eTo')):null;if(window.__eFeeUpd)window.__eFeeUpd()}
 
 function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debit',init:0,limit:0,rate:3.1,payBy:'',grace:62,minPct:5,minAbs:100,retro:true};
@@ -1001,6 +1041,7 @@ function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debi
   <label class="f">Назва<input id="aN" value="${h(a.name)}" required></label>
   <label class="f">Тип<select id="aT">${opt(Object.entries(AT),a.type)}</select></label>
   <label class="f" id="aBw">Банк<select id="aB"><option value="">—</option>${opt(Object.entries(BANKS).map(([k,v])=>[k,v.n]),a.bank||'')}</select><span class="hint" style="margin:0;font-weight:400">Підставить орієнтовні тарифи (з відкритих джерел, грудень 2026): ставку, мінімальний платіж, пільговий період, комісію. Банки їх змінюють, тож уточніть кнопкою «Звірити з банком».</span></label>
+  <label class="f" id="aCw">Валюта рахунку<select id="aCur">${opt([['USD','$ долар'],['EUR','€ євро']],a.cur||'USD')}</select></label>
   <label class="f" id="aIw"><span id="aIl"></span><input id="aI" inputmode="decimal" value="${h(a.type==='credit'?-(+a.init||0):+a.init||0)}"></label>
   <div id="ccF" class="mb" style="margin:0">
    <label class="f">Кредитний ліміт, ₴<input id="aL" inputmode="decimal" value="${h(a.limit||'')}"></label>
@@ -1017,18 +1058,18 @@ function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debi
    <label class="ck"><input type="checkbox" id="aFc"${fr(a).cashOnly?' checked':''}> Комісія лише за зняття готівки (перекази на картки без комісії)</label>
    <p class="hint" style="margin:0">${a.feeSrc?'Зараз: '+SRC[a.feeSrc]+'. ':''}Покупки не рахуються. Якщо комісія невідома, залиште «%» порожнім: застосунок вивчить її з ваших операцій.</p>
    <div class="grid" style="margin:0"><label class="f">Кешбек, %<input id="aCb" inputmode="decimal" value="${h(a.cb||'')}" placeholder="0"></label><label class="f" id="aDw">% на залишок на місяць<input id="aDp" inputmode="decimal" value="${h(a.dep||'')}" placeholder="0"></label></div></div>
-  <p class="hint">Поточний баланс розраховується як початкова сума плюс усі записи по рахунку.${isNew?'':' Зараз: '+(a.type==='credit'?'борг '+fmt(debt(a)):fmt(BAL[a.id]||0))+'.'}</p>`,
-  [{t:'Зберегти',c:'pri',sub:1,f:()=>{const n={...a,name:fv('aN').trim()||'Рахунок',type:fv('aT'),bank:fv('aB')};const i=num(fv('aI'));n.init=n.type==='credit'?-Math.abs(i):i;
+  <p class="hint">Поточний баланс розраховується як початкова сума плюс усі записи по рахунку.${isNew?'':' Зараз: '+(a.type==='credit'?'борг '+fmt(debt(a)):a.type==='fx'?fxAccTxt(a):fmt(BAL[a.id]||0))+'.'}</p>`,
+  [{t:'Зберегти',c:'pri',sub:1,f:()=>{const n={...a,name:fv('aN').trim()||'Рахунок',type:fv('aT'),bank:fv('aB')};if(n.type==='fx')n.cur=fv('aCur');else delete n.cur;const i=num(fv('aI'));n.init=n.type==='credit'?-Math.abs(i):i;
      if(n.type==='credit'){const L=num(fv('aL')),R=num(fv('aR')),M=num(fv('aM'));
        if(L!==(+a.limit||0))n.limitSrc=null;if(R!==(+a.rate||0))n.rateSrc=$('#aR').dataset.pre===String(R)?'preset':null;if(M!==(+a.minPct||0))n.minSrc=$('#aM').dataset.pre===String(M)?'preset':null;
        Object.assign(n,{limit:L,rate:R,payBy:fv('aP'),grace:num(fv('aG'))||62,minPct:M,minAbs:num(fv('aMa')),retro:$('#aRt').checked})}
-     if(n.type!=='cash'){const nf0=fv('aFp').trim()===''?null:{pct:num(fv('aFp')),fix:num(fv('aFf')),min:num(fv('aFm')),mode:fv('aFo'),free:num(fv('aFr')),cashOnly:$('#aFc').checked};
+     if(n.type!=='cash'&&n.type!=='fx'){const nf0=fv('aFp').trim()===''?null:{pct:num(fv('aFp')),fix:num(fv('aFf')),min:num(fv('aFm')),mode:fv('aFo'),free:num(fv('aFr')),cashOnly:$('#aFc').checked};
        if(JSON.stringify(nf0)!==JSON.stringify(a.fee?fr(a):null)){n.fee=nf0;n.feeSrc=nf0&&$('#aFp').dataset.pre===JSON.stringify(nf0)?'preset':null;delete n.sug}
        n.cb=num(fv('aCb'))||0;n.dep=num(fv('aDp'))||0}
      n.u=Date.now();S.cfg.accs=isNew?[...S.cfg.accs,n]:S.cfg.accs.map(x=>x.id===a.id?n:x);saveCfg();close();render()}},
    ...(isNew||a.type==='cash'?[]:[{t:'Звірити з банком',f:()=>{close();recModal(acc(a.id))}}]),
    ...(isNew?[]:[{t:'Видалити рахунок',c:'dng',f:e=>{if(allTx().some(t=>t.acc===a.id||t.to===a.id)&&!e.dataset.sure){e.dataset.sure=1;e.textContent='Є записи. Видалити все одно?';return}confirmBtn(e,()=>{S.cfg.accs=S.cfg.accs.filter(x=>x.id!==a.id);S.dead['accs:'+a.id]=Date.now();saveCfg();close();render()})}}])]);
-  const sync=()=>{const ty=fv('aT'),cr=ty==='credit';$('#ccF').hidden=!cr;$('#feeF').hidden=ty==='cash';$('#aBw').hidden=ty==='cash'||ty==='save';$('#aDw').hidden=cr;$('#aIl').textContent=cr?'Борг на початок обліку, ₴':'Залишок на початок обліку, ₴'};$('#aT').onchange=sync;sync();
+  const sync=()=>{const ty=fv('aT'),cr=ty==='credit';$('#ccF').hidden=!cr;$('#feeF').hidden=ty==='cash'||ty==='fx';$('#aBw').hidden=ty==='cash'||ty==='save'||ty==='fx';$('#aDw').hidden=cr;$('#aCw').hidden=ty!=='fx';$('#aIl').textContent=cr?'Борг на початок обліку, ₴':ty==='fx'?'Залишок на початок обліку, у валюті':'Залишок на початок обліку, ₴'};$('#aCur').onchange=sync;$('#aT').onchange=sync;sync();
   $('#aB').onchange=()=>{const b=BANKS[fv('aB')],cr=fv('aT')==='credit',pre=b&&(cr?b.cr:b.db);if(!b)return;
     if(!fv('aN').trim()||Object.values(BANKS).some(x=>fv('aN').startsWith(x.n)))$('#aN').value=b.n+(cr?' (кредитка)':'');
     if(!pre)return toast('Для «'+b.n+'» тарифів немає: впишіть їх або звірте з банком.');
@@ -1079,7 +1120,8 @@ const A={
   hEdit:()=>homeModal(home(uh)),
   goHome:b=>{uh=b.dataset.id;LS.set('uh',uh);um=mk(today());if(location.hash==='#utilities')render();else location.hash='#utilities'},
   hPayLL:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um),a=payAcc(H),d=today(),rid=H.id+'|'+um;
-    if(hm.rent)addTx({id:uid(),t:'e',a:hm.rent,c:'Оренда житла',acc:a,d,n:'Оренда: '+H.name+' за '+mName(um),k:'home',rid:rid+'|rent'},true);
+    if(hm.rent){const tt={id:uid(),t:'e',a:hm.rent,c:'Оренда житла',acc:a,d,n:'Оренда: '+H.name+' за '+mName(um),k:'home',rid:rid+'|rent'};
+      if(isFxAcc(a)&&acc(a).cur===(H.cur||'UAH'))tt.fa=+H.rent;addTx(tt,true)}
     if(hm.b.ll)addTx({id:uid(),t:'e',a:hm.b.ll,c:'Комуналка',acc:a,d,n:'Комуналка хазяїну: '+H.name+' за '+mName(um),k:'home',rid:rid+'|ll'},true);
     r.paidLL=true;r.u=Date.now();saveMeters();render();toast('Записано витрату: хазяїну '+fmt(hm.ll,2))},
   hGot:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um);
@@ -1143,7 +1185,7 @@ function render(){pending=false;BAL=calcBal();SIMC={};MULTI=people().some(x=>x!=
   const y=scrollY;$('#view').innerHTML=V[tab]();if(tab==='utilities')drawBill();
   if(tab!==lastTab){scrollTo(0,0);lastTab=tab}else scrollTo(0,y);
   if(AB){clearTimeout(abT);abT=setTimeout(abSync,800)}
-  if(loaded&&fxDue().length&&(!FX||Date.now()-FX.t>3600e3))fxRefresh()}
+  if(loaded&&fxNeed()&&(!FX||Date.now()-FX.t>3600e3))fxRefresh()}
 addEventListener('hashchange',()=>{if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt();return}render()});
 
 /* ---------- Android-застосунок: віджет і сповіщення (лише якщо сторінка відкрита в застосунку) ---------- */
@@ -1181,7 +1223,7 @@ function abImport(){if(!AB)return;let a=[];try{a=JSON.parse(AB.takePending()||'[
   if(!a.length)return;const ac=acc(LS.get('lastAcc'))?LS.get('lastAcc'):(S.cfg.accs.find(x=>x.type!=='credit')||S.cfg.accs[0])?.id;
   for(const p of a)addTx({id:uid(),t:'e',a:Math.round(num(p.a)*100)/100,c:p.c,acc:ac,d:ds(new Date(p.ts||Date.now())),n:p.n||''},true);
   render();toast('З віджета додано записів: '+a.length)}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded){abImport();if(AB)abSync();if(fxDue().length)fxRefresh()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded){abImport();if(AB)abSync();if(fxNeed())fxRefresh()}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset.nf)return;const N=nset();N[t.dataset.nf]=t.type==='checkbox'?t.checked:t.value;LS.set('notif',N);abSync();toast('Збережено')});
 function notifHTML(){if(!AB)return '';const N=nset();
   return `<h2>Сповіщення</h2><p class="hint">Виберіть, про що нагадувати. Сповіщення приходять, навіть коли застосунок закритий.</p>
@@ -1466,7 +1508,7 @@ render();
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
-  abImport();if(fxDue().length)fxRefresh();setInterval(()=>{if(fxDue().length&&!document.hidden)fxRefresh()},600000);
+  abImport();if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
   if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
