@@ -287,8 +287,10 @@ function plan(){
   const rentH=homes().filter(H=>H.role==='rent'&&+H.rent),letH=homes().filter(H=>H.role==='let'&&+H.rent);
   for(const H of rentH){const hm=homeMonth(H,m),d=dayIn(m,H.rentDay);if(!hm.paidLL&&d<next)items.push({n:'Оренда '+H.name,a:hm.ll,d});
     const d2=dayIn(nm,H.rentDay);if(next>nm+'-00'&&d2<next)items.push({n:'Оренда '+H.name,a:rentUAH(H),d:d2})}
+  for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<next)items.push({n:L.name,a:lc.next.a,d:lc.next.d,debt:1})}
   const todayVar=tx.filter(t=>isVar(t)&&t.d===td);
-  for(const a of credits())if(a.payBy&&a.payBy<next){const ccToday=sum(todayVar.filter(t=>t.acc===a.id),t=>t.a);const dd=Math.max(0,debt(a)-ccToday);if(dd>0)items.push({n:'Погасити '+a.name,a:dd,d:a.payBy})}
+  for(const a of credits())if(a.payBy&&a.payBy<next){const ccToday=sum(todayVar.filter(t=>t.acc===a.id),t=>t.a);const dd=Math.max(0,debt(a)-ccToday);if(dd>0)items.push({n:'Погасити '+a.name,a:dd,d:a.payBy,debt:1})}
+  {const pm=planThisMonth();if(pm&&pm.P.reserve&&sum(debtsList(),d=>d.bal)>(+pm.P.thr||0)){const r=Math.max(0,pm.total-pm.fact-sum(items.filter(x=>x.debt),x=>x.a));if(r>0.5)items.push({n:'На борги за планом',a:r2(r),d:dayIn(m,31)})}}
   const planned=sum(items,x=>x.a);
   const spentToday=sum(todayVar,t=>t.a);
   const startLiquid=liquid+sum(todayVar.filter(t=>acc(t.acc)?.type!=='credit'),t=>t.a);
@@ -299,7 +301,7 @@ function plan(){
   let avg=varM/day;
   if(day<5){const pr=[1,2,3].map(k=>txOf(addM(m,-k))).filter(a=>a.length);if(pr.length)avg=sum(pr,a=>sum(a.filter(isVar),t=>t.a)/dim(mk(a[0].d)))/pr.length}
   const incLeft=sum(c.incomes.filter(i=>!paid('inc',i.id)&&dayIn(m,i.day)>=td),i=>+i.amount)+sum(letH,H=>{const hm=homeMonth(H,m);return hm.got?0:hm.ten});
-  const recLeft=sum(c.rec.filter(r=>!paid('rec',r.id)),r=>+r.amount)+sum(rentH,H=>{const hm=homeMonth(H,m);return hm.paidLL?0:hm.ll});
+  const recLeft=sum(c.rec.filter(r=>!paid('rec',r.id)),r=>+r.amount)+sum(rentH,H=>{const hm=homeMonth(H,m);return hm.paidLL?0:hm.ll})+sum(loans(),L=>{const lc=loanCalc(L);return lc.next&&lc.next.d&&mk(lc.next.d)===m?lc.next.a:0});
   const ccDue=sum(credits().filter(a=>a.payBy&&mk(a.payBy)===m),a=>debt(a));
   const expM=sum(tx.filter(t=>t.t==='e'),t=>t.a);
   return{td,m,liquid,next,nextName,noInc,days,items,planned,spentToday,daily,left:Math.max(0,daily)-spentToday,avg,
@@ -410,6 +412,7 @@ function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):ca
 
 function insights(){
   const P=plan(),td=P.td,m=P.m,c=S.cfg,out=[];
+  for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<td)out.push({l:'w',t:`Не позначено платіж «${h(L.name)}» ${fmt(lc.next.a)} (до ${fd(lc.next.d)}). Вкладка «Кредитки» → «Оплачено».`})}
   for(const a of c.accs)if(a.sug)out.push({l:'y',t:`${h(a.name)}: схоже, ${h(a.sug.why)}. Оновити правило можна на вкладці «Кредитки».`});
   const tx=txOf(m),paid=(k,id)=>tx.some(t=>t.k===k&&t.rid===id);
   for(const a of credits()){const d=debt(a);if(!d)continue;const it=interest(a);
@@ -530,7 +533,7 @@ function ruleText(a){if(!a.fee)return 'невідомо';const f=fr(a),p=[];
   if(+f.free)p.push('без комісії до '+fmt(+f.free)+'/міс');if(f.cashOnly)p.push('лише за готівку');return p.join(', ')}
 // Скільки реально можна зняти чи переказати з картки з урахуванням комісії
 function canWithdraw(a){if(!a||a.type==='cash')return null;
-  const av=a.type==='credit'?(+a.limit?(+a.limit)-debt(a):null):(BAL[a.id]||0);if(av==null)return null;if(av<=0)return 0;
+  const av=a.type==='credit'?(+a.limit?(+a.limit)-debt(a)-loanBlocked(a):null):(BAL[a.id]||0);if(av==null)return null;if(av<=0)return 0;
   if(!a.fee)return r2(av);const f=fr(a);
   if(f.mode==='in')return r2(Math.max(0,av-(feeCalc(a,av,null,null,'__cash')?.fee||0)));
   let lo=0,hi=av;for(let k=0;k<40;k++){const m=(lo+hi)/2;if(m+(feeCalc(a,m,null,null,'__cash')?.fee||0)<=av)lo=m;else hi=m}return Math.floor(lo)}
@@ -601,11 +604,11 @@ function adviceHTML(){const v=advice();if(!v)return '';const best=Math.max(v.A,v
   <tr><td><b>Виграш на місяць</b></td><td class="n pos"><b>~${fmt(best)}</b></td></tr></tbody></table>`:''}
   <p class="hint" style="margin:6px 0 0">Чому: за останні 30 днів на дебетових картках у середньому лежало ${fmt(v.avg)}, а «${h(v.top.name)}» нараховує ${nf(+v.top.rate||0)}% на місяць на борг. Готівка, перекази, оренда й комуналка: ${fmt(v.need)} на місяць.${v.est?' Комісію кредитки взято орієнтовно: уточніть її в налаштуваннях картки.':''}${v.top.retro?' Увага: ця картка нараховує відсотки з дати покупки, якщо не погасити борг у пільговий період.':''}</p></div>`}
 // Підсумки по кредитках
-function ccTotalsHTML(){const cc=credits().filter(a=>debt(a)>0);if(!cc.length)return '';
+function ccTotalsHTML(){const cc=credits().filter(a=>debt(a)>0),lp=sum(loans(),L=>{const c=loanCalc(L);return c.next&&c.next.d&&mk(c.next.d)===mk(today())?c.next.a:0});if(!cc.length&&!lp)return '';
   const it=sum(cc,a=>interest(a).month),mp=sum(cc,a=>{const d=debt(a);return Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0))});
   const gp=cc.filter(a=>a.payBy&&a.payBy>=today()).sort((x,y)=>x.payBy<y.payBy?-1:1)[0];
   return `<div class="box" style="margin-top:8px"><table><tbody><tr><td>Відсотки за місяць, якщо не погасити</td><td class="n neg">~${fmt(it)}</td></tr>
-  <tr><td>Обов’язкові платежі всього</td><td class="n">${fmt(mp)}</td></tr>${gp?`<tr><td>Найближчий кінець пільгового періоду</td><td class="n">${h(gp.name)}, ${fd(gp.payBy)}</td></tr>`:''}</tbody></table></div>`}
+  <tr><td>Обов’язкові платежі по кредитках</td><td class="n">${fmt(mp)}</td></tr>${lp?`<tr><td>Розстрочки й позики цього місяця</td><td class="n">${fmt(lp)}</td></tr>`:''}${gp?`<tr><td>Найближчий кінець пільгового періоду</td><td class="n">${h(gp.name)}, ${fd(gp.payBy)}</td></tr>`:''}</tbody></table></div>`}
 function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
   return L.map(a=>`<div class="box" style="border-left:4px solid var(--yel)"><b>${h(a.name)}: схоже, ${h(a.sug.why)}</b><p class="hint" style="margin:4px 0 0">Нове правило: ${h(ruleText({fee:a.sug.fee}))}. Зараз: ${h(ruleText(a))}.</p>
   <div class="btns"><button class="btn sm pri" data-a="sugOk" data-id="${h(a.id)}">Оновити правило</button><button class="btn sm" data-a="sugNo" data-id="${h(a.id)}">Ні</button></div></div>`).join('')}
@@ -613,6 +616,130 @@ function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
 function feeHint(accId,amount,type,cat,inp,hint,to){if(!inp)return;const a=acc(accId),on=type==='x'||(type==='e'&&cat===FT);
   const r=on?feeCalc(a,amount,null,null,type==='x'?to:null):null;if(hint)hint.textContent=r?(r.fee?'Авто: '+fmt(r.fee,r.fee%1?2:0)+' · '+r.desc:'Авто: без комісії · '+r.desc):(on&&a&&!a.fee&&a.type!=='cash'?'Правило комісії для цієї картки ще невідоме: впишіть комісію банку, і застосунок його вивчить.':'');
   if(inp.dataset.man!=='1')inp.value=r&&r.fee?r.fee:''}
+/* ---------- етап 2: розстрочки та позики (лише на цьому телефоні) ---------- */
+const loans=()=>S.cfg.loans||(S.cfg.loans=[]);
+const LFT={none:'Без комісії',once:'Разова при оформленні',monthly:'Щомісячна фіксована',interest:'Відсотки на залишок (% на місяць)'};
+const LER={free:'Без штрафу',penalty:'Штраф (% від залишку)',months:'Комісія за місяці користування'};
+function loanNextDate(L){const d=pd(L.start||today());d.setMonth(d.getMonth()+(L.paid||[]).filter(p=>!p.extra).length);return ds(d)}
+function loanCalc(L){const T=+L.total||0,n=Math.max(1,Math.round(+L.n||1)),paid=L.paid||[],rem=r2(Math.max(0,T-sum(paid,p=>+p.body||0)));
+  const fixed=L.sched!=='free',cnt=paid.filter(p=>!p.extra).length,left=fixed?Math.max(0,n-cnt):null;
+  const feeM=rm=>L.feeType==='monthly'?(L.feeUnit==='pct'?T*(+L.feeVal||0)/100:+L.feeVal||0):L.feeType==='interest'?rm*(+L.feeVal||0)/100:0;
+  const once=L.feeType==='once'?(L.feeUnit==='pct'?T*(+L.feeVal||0)/100:+L.feeVal||0):0;
+  const next=rem>0.5?{body:fixed?r2(Math.min(rem,T/n)):null,fee:r2(feeM(rem)),d:fixed?loanNextDate(L):null}:null;if(next&&fixed)next.a=r2(next.body+next.fee);
+  let over=once,rr=T;for(let k=0;k<n;k++){over+=feeM(rr);rr-=T/n}
+  let fut=0;rr=rem;for(let k=0;k<(left||0);k++){fut+=feeM(rr);rr-=Math.min(rr,T/n)}
+  let early=rem;if(L.early==='penalty')early=rem*(1+(+L.earlyVal||0)/100);else if(L.early==='months')early=rem+(next?next.fee:0);
+  return{T,rem,left,next,feeM,over:r2(over),fut:r2(fut),early:r2(early),save:r2(Math.max(0,rem+fut-early)),cnt}}
+const loansRem=()=>sum(loans(),L=>loanCalc(L).rem);
+const loanBlocked=a=>sum(loans().filter(L=>L.card===a.id),L=>loanCalc(L).rem);
+function loanModal(L0){const isNew=!L0,L=L0?clone(L0):{id:uid(),name:'',kind:'bank',card:'',total:'',n:6,start:addDays(today(),30),sched:'fixed',feeType:'none',feeVal:'',feeUnit:'pct',early:'free',earlyVal:'',payAcc:(S.cfg.accs.find(a=>a.type==='debit')||S.cfg.accs[0])?.id,paid:[]};
+  modal(isNew?'Нова розстрочка чи позика':L.name,`
+  <label class="f">Назва<input id="lN" value="${h(L.name)}" placeholder="Телефон, Rozetka · Позика у Андрія"></label>
+  <label class="f">Де<select id="lK">${opt([['bank','Банк / магазин'],['person','Людина']],L.kind)}</select></label>
+  <label class="f" id="lCw">Блокує ліміт кредитки<select id="lC"><option value="">— ні —</option>${opt(credits().map(a=>[a.id,a.name]),L.card||'')}</select></label>
+  <div class="grid" style="margin:0"><label class="f">Сума (тіло), ₴<input id="lT" inputmode="decimal" value="${h(L.total)}"></label>
+  <label class="f">Графік<select id="lS">${opt([['fixed','Щомісячні платежі'],['free','Без графіка']],L.sched)}</select></label></div>
+  <div class="grid" id="lFw" style="margin:0"><label class="f">Кількість платежів<input id="lNn" inputmode="numeric" value="${h(L.n)}"></label><label class="f">Перший платіж<input id="lD" type="date" value="${h(L.start)}"></label></div>
+  <div class="grid" style="margin:0"><label class="f">Комісія<select id="lFt">${opt(Object.entries(LFT),L.feeType)}</select></label>
+  <label class="f" id="lFvw">Розмір<input id="lFv" inputmode="decimal" value="${h(L.feeVal)}"></label><label class="f" id="lFuw">Одиниця<select id="lFu">${opt([['pct','% від суми'],['uah','₴']],L.feeUnit)}</select></label></div>
+  <div class="grid" style="margin:0"><label class="f">Дострокове погашення<select id="lE">${opt(Object.entries(LER),L.early)}</select></label><label class="f" id="lEvw">Штраф, %<input id="lEv" inputmode="decimal" value="${h(L.earlyVal)}"></label></div>
+  <label class="f">Платити з рахунку<select id="lA">${accOpts(L.payAcc)}</select></label>
+  <p class="hint" style="margin:0">Розстрочки й позики бачите лише ви: на інший телефон вони не передаються. Тіло боргу записується як «Погашення кредиту», комісія — як «Відсотки і комісії».</p>`,
+  [{t:'Зберегти',c:'pri',sub:1,f:()=>{const T=num(fv('lT'));if(T<=0)return $('#lT').focus();
+     const n={...L,name:fv('lN').trim()||'Розстрочка',kind:fv('lK'),card:fv('lK')==='bank'?fv('lC'):'',total:T,sched:fv('lS'),n:Math.max(1,Math.round(num(fv('lNn')))||1),start:fv('lD')||today(),
+       feeType:fv('lFt'),feeVal:num(fv('lFv')),feeUnit:fv('lFu'),early:fv('lE'),earlyVal:num(fv('lEv')),payAcc:fv('lA'),u:Date.now()};
+     S.cfg.loans=isNew?[...loans(),n]:loans().map(x=>x.id===n.id?n:x);saveCfg();close();render();toast('Збережено')}},
+   ...(isNew?[]:[{t:'Видалити',c:'dng',f:e=>confirmBtn(e,()=>{S.cfg.loans=loans().filter(x=>x.id!==L.id);saveCfg();close();render()})}])]);
+  const sync=()=>{const ft=fv('lFt');$('#lCw').hidden=fv('lK')!=='bank'||!credits().length;$('#lFw').hidden=fv('lS')==='free';$('#lFvw').hidden=ft==='none';$('#lFuw').hidden=ft==='none'||ft==='interest';$('#lEvw').hidden=fv('lE')!=='penalty'};
+  ['lK','lS','lFt','lE'].forEach(id=>$('#'+id).onchange=sync);sync()}
+function loanPayModal(L,early){const c=loanCalc(L),fixed=L.sched!=='free';
+  const body=early?c.rem:fixed&&c.next?c.next.body:'',fee=early?r2(c.early-c.rem):c.next?c.next.fee:0;
+  modal((early?'Закрити достроково: ':'Платіж: ')+L.name,`${early?`<p style="margin:0">Залишок ${fmt(c.rem)}${c.early>c.rem?` + ${fmt(c.early-c.rem)} (${h(LER[L.early]||'')})`:''} = <b>${fmt(c.early)}</b>. Заощадите ~${fmt(c.save)} майбутніх комісій.</p>`:''}
+  <div class="grid" style="margin:0"><label class="f">Тіло боргу, ₴<input id="lpB" inputmode="decimal" value="${h(body)}"></label><label class="f">Комісія / відсотки, ₴<input id="lpF" inputmode="decimal" value="${h(fee||'')}"></label></div>
+  <label class="f">З рахунку<select id="lpA">${accOpts(L.payAcc)}</select></label><label class="f">Дата<input id="lpD" type="date" value="${today()}"></label>`,
+  [{t:'Записати платіж',c:'pri',sub:1,f:()=>{const b=num(fv('lpB')),f=num(fv('lpF')),a=fv('lpA'),d=fv('lpD')||today();if(b<=0&&f<=0)return $('#lpB').focus();
+    const ids=[];if(b>0){const t={id:uid(),t:'e',a:r2(b),c:'Погашення кредиту',acc:a,d,n:L.name,k:'loan',rid:L.id};addTx(t,true);ids.push(t.id)}
+    if(f>0){const t={id:uid(),t:'e',a:r2(f),c:FEE,acc:a,d,n:'Комісія: '+L.name,k:'loan',rid:L.id};addTx(t,true);ids.push(t.id)}
+    L.paid=[...(L.paid||[]),{d,body:r2(b),fee:r2(f),tx:ids,extra:!early&&fixed&&c.next&&b>c.next.body+0.5?true:undefined}];if(early)L.closed=d;L.u=Date.now();saveCfg();close();render();toast('Платіж записано')}}])}
+function loansHTML(){const L=loans();
+  return `<h2>Розстрочки та позики</h2>${L.length?L.map(x=>{const c=loanCalc(x),done=c.rem<=0.5;
+    return `<div class="box"${done?' style="opacity:.6"':''}><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><h3>${h(x.name)}</h3><button class="btn sm" data-a="loanEdit" data-id="${h(x.id)}">Налаштування</button></div>
+    <div class="total ${done?'':'neg'}">${done?'Погашено ✓':'Залишок '+fmt(c.rem)}</div>
+    <table style="margin-top:8px"><tbody>
+    ${c.next&&c.next.d?`<tr><td>Наступний платіж</td><td class="n"><b>${fmt(c.next.a,c.next.a%1?2:0)}</b> · ${fd(c.next.d)}${c.next.fee?`<div class="hint" style="margin:0">тіло ${fmt(c.next.body)} + комісія ${fmt(c.next.fee,c.next.fee%1?2:0)}</div>`:''}</td></tr>`:''}
+    ${done?'':c.left!=null?`<tr><td>Залишилось платежів</td><td class="n">${c.left} з ${Math.round(+x.n||1)}</td></tr>`:'<tr><td>Графік</td><td class="n">без графіка</td></tr>'}
+    <tr><td>Комісія</td><td class="n">${h(LFT[x.feeType]||'')}${x.feeType!=='none'?' '+nf(+x.feeVal||0)+(x.feeType==='interest'?'%':x.feeUnit==='pct'?'%':' ₴'):''}</td></tr>
+    <tr><td>Переплата за весь строк</td><td class="n">${fmt(c.over)}</td></tr>
+    ${!done?`<tr><td>Якщо закрити сьогодні</td><td class="n">${fmt(c.early)}${c.save>0.5?`<div class="hint pos" style="margin:0">заощадите ~${fmt(c.save)}</div>`:''}</td></tr>`:''}
+    ${x.card?`<tr><td>Блокує ліміт</td><td class="n">${h(accName(x.card))}</td></tr>`:''}</tbody></table>
+    ${!done?`<div class="btns"><button class="btn pri" data-a="loanPay" data-id="${h(x.id)}">Оплачено</button><button class="btn" data-a="loanEarly" data-id="${h(x.id)}">Закрити достроково</button></div>`:''}</div>`}).join(''):'<p class="empty">Немає. Додайте розстрочку з магазину чи банку або позику в людини.</p>'}
+  <div class="btns"><button class="btn" data-a="loanNew">Додати розстрочку чи позику</button></div>`}
+
+/* ---------- етап 3: план погашення / накопичень ---------- */
+const PDEF={incSrc:'auto',inc:0,expSrc:'auto',exp:0,strat:'aval',thr:10000,goal:0,goalDate:'',extra:2000,reserve:true};
+const pset=()=>Object.assign({},PDEF,S.cfg.plan||{});
+function avg3(f){const m=mk(today()),ms=[1,2,3].map(k=>addM(m,-k)).filter(x=>txOf(x).length);return ms.length?sum(ms,x=>sum(txOf(x).filter(f),t=>t.a))/ms.length:null}
+function planInc(P){if(P.incSrc==='manual')return +P.inc||0;
+  if(P.incSrc==='family'){const pm=addM(mk(today()),-1),own=(mySum()[pm]||{}).i||0;return own+sum(Object.entries(S.peers||{}).filter(([n])=>n!==ME.name),([,p])=>((p.s||{})[pm]||{}).i||0)}
+  return Math.round(avg3(t=>t.t==='i'&&t.c!==FT)||0)}
+function planExp(P){if(P.expSrc==='manual')return +P.exp||0;return Math.round(avg3(t=>t.t==='e'&&t.c!=='Погашення кредиту'&&t.c!==FT&&t.c!==FEE&&t.k!=='loan')||0)}
+function debtsList(){const D=[];
+  for(const a of credits()){const d=debt(a);if(d>0.5)D.push({id:a.id,name:a.name,type:'card',bal:d,r:(+a.rate||0)/100,minPct:+a.minPct||0,minAbs:+a.minAbs||0})}
+  for(const L of loans()){const c=loanCalc(L);if(c.rem>0.5)D.push({id:L.id,name:L.name,type:'loan',bal:c.rem,body:L.sched==='free'?0:(+L.total||0)/Math.max(1,+L.n||1),feeM:c.feeM,earlyFree:L.early==='free'})}
+  return D}
+let SIMC={};
+function simulate(B,strat){const key=B+'|'+strat;if(SIMC[key])return SIMC[key];
+  const D=debtsList().map(x=>({...x})),out={months:[],interest:0,first:{},free:null,short:false};
+  for(let k=0;k<240;k++){let av=B;const pay={};const add=(id,v)=>{pay[id]=(pay[id]||0)+v;av-=v};
+    for(const d of D)if(d.bal>0.5&&d.type==='card'){const i=d.bal*d.r;d.bal+=i;out.interest+=i}
+    for(const d of D){if(d.bal<=0.5)continue;
+      if(d.type==='card'){const p=Math.min(d.bal,Math.max(d.bal*d.minPct/100,Math.min(d.bal,d.minAbs)));d.bal-=p;add(d.id,p)}
+      else{const f=d.feeM(d.bal);out.interest+=f;add(d.id,f);const p=Math.min(d.bal,d.body);d.bal-=p;add(d.id,p)}}
+    if(av<0)out.short=true;
+    const cards=D.filter(d=>d.type==='card'&&d.bal>0.5);
+    if(av>0&&cards.length){if(strat==='prop'){const tot=sum(cards,d=>d.bal),a0=av;for(const d of cards){const p=Math.min(d.bal,a0*d.bal/tot);d.bal-=p;add(d.id,p)}}
+      else{cards.sort(strat==='snow'?(a,b)=>a.bal-b.bal:(a,b)=>b.r-a.r);for(const d of cards){if(av<=0)break;const p=Math.min(d.bal,av);d.bal-=p;add(d.id,p)}}}
+    if(av>0)for(const d of D.filter(d=>d.type==='loan'&&d.bal>0.5&&d.earlyFree)){if(av<=0)break;const p=Math.min(d.bal,av);d.bal-=p;add(d.id,p)}
+    const total=sum(D,d=>Math.max(0,d.bal));out.months.push({total,pay,left:av});if(k===0)out.first=pay;
+    if(total<=0.5){out.free=k;break}}
+  out.interest=r2(out.interest);return SIMC[key]=out}
+function planThisMonth(){const P=pset(),D=debtsList();if(!D.length)return null;const B=planInc(P)-planExp(P);if(B<=0)return null;
+  const s=simulate(B,P.strat);return{P,B,s,total:r2(sum(Object.values(s.first))),fact:(mySum()[mk(today())]||{}).d||0}}
+function svgChart(vals){if(vals.length<2)return '';const W=320,H=90,mx=Math.max(...vals)||1;
+  const pts=vals.map((v,i)=>`${(i/(vals.length-1)*W).toFixed(1)},${(H-v/mx*(H-6)-3).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:90px;margin-top:8px" role="img" aria-label="Графік боргу"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`}
+function planHTML(){const P=pset(),D=debtsList(),totD=sum(D,d=>d.bal),debtMode=totD>(+P.thr||0);
+  const inc=planInc(P),exp=planExp(P),B=inc-exp,col=debtMode?'var(--red)':'var(--grn)';
+  const ctl=`<div class="grid" style="margin-top:8px">
+   <label class="f">Дохід на місяць<select data-pl="incSrc">${opt([['auto','мій, середній за 3 міс.'],['family','сім’ї (з синхронізації)'],['manual','вручну']],P.incSrc)}</select>${P.incSrc==='manual'?`<input data-pl="inc" inputmode="decimal" value="${h(P.inc||'')}">`:`<span class="hint" style="margin:0">${fmt(inc)}</span>`}</label>
+   <label class="f">Витрати на місяць<select data-pl="expSrc">${opt([['auto','середні за 3 міс.'],['manual','вручну']],P.expSrc)}</select>${P.expSrc==='manual'?`<input data-pl="exp" inputmode="decimal" value="${h(P.exp||'')}">`:`<span class="hint" style="margin:0">${fmt(exp)}</span>`}</label>
+   ${debtMode?`<label class="f">Стратегія<select data-pl="strat">${opt([['aval','Лавина: спершу найдорожчі відсотки'],['snow','Сніжний ком: спершу найменші борги'],['prop','Пропорційно боргу']],P.strat)}</select></label>`:`<label class="f">Ціль накопичень, ₴<input data-pl="goal" inputmode="decimal" value="${h(P.goal||'')}"></label><label class="f">До дати (необов’язково)<input data-pl="goalDate" type="date" value="${h(P.goalDate||'')}"></label>`}
+   <label class="f">Поріг «борг → накопичення», ₴<input data-pl="thr" inputmode="decimal" value="${h(P.thr)}"></label></div>`;
+  let body='';
+  if(B<=0)body=`<p class="neg" style="margin:8px 0 0">Витрати (${fmt(exp)}) не менші за дохід (${fmt(inc)}): на ${debtMode?'погашення':'накопичення'} нічого не лишається. Уточніть суми вище.</p>`;
+  else if(debtMode){const s=simulate(B,P.strat),s2=simulate(B+(+P.extra||0),P.strat);
+    const when=s.free!=null?mName(addM(mk(today()),s.free)):null;
+    const rows=Object.entries(s.first).filter(([,v])=>v>0.5).sort((a,b)=>b[1]-a[1]).map(([id,v])=>{const d=D.find(x=>x.id===id);return `<tr><td>${h(d?.name||id)}${d&&d.type==='card'?` <span class="tag">${nf(d.r*100)}%</span>`:''}</td><td class="n"><b>${fmt(v)}</b></td></tr>`}).join('');
+    const fact=(mySum()[mk(today())]||{}).d||0,planM=sum(Object.values(s.first)),dlt=r2(fact-planM);
+    body=`${s.short?'<p class="neg" style="margin:8px 0 0">Не вистачає навіть на обов’язкові платежі: борг ростиме.</p>':''}
+    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="c">Борг закриється</div><div class="n">${when?h(when):'не скоро'}</div><div class="c">${s.free!=null?'через '+(s.free+1)+' міс.':'понад 20 років'}</div></div>
+    <div class="kpi"><div class="c">На відсотки й комісії</div><div class="n neg">~${fmt(s.interest)}</div><div class="c">за весь час</div></div>
+    <div class="kpi"><div class="c">На борги щомісяця</div><div class="n">${fmt(B)}</div><div class="c">дохід − витрати</div></div></div>
+    <h3 style="margin:14px 0 4px">У цьому місяці покладіть</h3><table><tbody>${rows}</tbody></table>
+    <div style="color:${col}">${svgChart([totD,...s.months.map(x=>x.total)])}</div>
+    ${s2.free!=null&&s.free!=null&&s2.free<s.free?`<p class="hint">+${fmt(+P.extra||0)} на місяць → закриєте на ${s.free-s2.free} міс. раніше і заощадите ~${fmt(s.interest-s2.interest)} відсотків.</p>`:''}
+    <p class="hint">План і факт: цього місяця за планом ${fmt(planM)}, погашено ${fmt(fact)} — ${dlt>=0?`<span class="pos">ви на ${fmt(dlt)} попереду</span>`:`лишилось ${fmt(-dlt)}`}.</p>
+    ${s.free!=null?`<p class="hint">Після закриття боргу накопичуватимете ~${fmt(B)} на місяць: за рік після цього — ~${fmt(B*12)}.</p>`:''}`}
+  else{const sav=sum(S.cfg.accs.filter(a=>a.type==='save'),a=>Math.max(0,BAL[a.id]||0)),g=+P.goal||0;
+    let gl='';if(g>sav){const need=g-sav,mo=Math.ceil(need/B);gl=`<p style="margin:8px 0 0">До цілі ${fmt(g)} лишилось ${fmt(need)}: відкладаючи ${fmt(B)} на місяць, зберете до <b>${mName(addM(mk(today()),mo))}</b> (${mo} міс.).</p>`;
+      if(P.goalDate){const ml=Math.max(1,(pd(P.goalDate).getFullYear()-pd(today()).getFullYear())*12+pd(P.goalDate).getMonth()-pd(today()).getMonth());gl+=`<p class="hint">Щоб встигнути до ${fd(P.goalDate)} ${pd(P.goalDate).getFullYear()}, відкладайте ${fmt(need/ml)} на місяць.</p>`}}
+      else if(g)gl='<p class="pos" style="margin:8px 0 0">Ціль досягнуто ✓</p>';
+    body=`<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="c">Можна відкладати</div><div class="n pos">${fmt(B)}</div><div class="c">на місяць</div></div><div class="kpi"><div class="c">Накопичено</div><div class="n">${fmt(sav)}</div><div class="c">рахунки «Накопичення»</div></div><div class="kpi"><div class="c">За рік</div><div class="n">${fmt(sav+B*12)}</div><div class="c">якщо так триматиметься</div></div></div>${gl}
+    ${totD>0.5?`<p class="hint">Борг ${fmt(totD)} менший за поріг ${fmt(+P.thr||0)}, тому показано план накопичень.</p>`:''}`}
+  return `<h2 style="color:${col}">${debtMode?'План погашення':'План накопичень'}</h2><div class="box" style="border-left:4px solid ${col}">${ctl}${body}
+  ${debtMode?`<label class="ck" style="margin-top:8px"><input type="checkbox" data-pl="reserve"${P.reserve?' checked':''}> Резервувати суму за планом у денному ліміті</label>`:''}</div>`}
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.pl;if(!k)return;const P=S.cfg.plan=Object.assign({},pset());
+  P[k]=e.target.type==='checkbox'?e.target.checked:['inc','exp','thr','goal','extra'].includes(k)?num(e.target.value):e.target.value;saveCfg();render()});
 function quickAdd(cat){const a=num($('#qAmt').value);if(a<=0){$('#qAmt').focus();toast('Спершу введіть суму');return}
   const t={id:uid(),t:qType,a:Math.round(a*100)/100,acc:$('#qAcc').value,d:$('#qDate').value||today(),n:$('#qNote').value.trim()};
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
@@ -681,14 +808,14 @@ V.analysis=()=>{const td=today();am=am||mk(td);const m=am,pm=addM(m,-1),tx=txOf(
 
 // Великі підсумки: Дебет (готівка і дебетові картки), Кредит (борг по кредитках), різниця
 function dcHTML(){const A=S.cfg.accs,deb=sum(A.filter(a=>a.type==='cash'||a.type==='debit'),a=>BAL[a.id]||0),
-  sav=sum(A.filter(a=>a.type==='save'),a=>BAL[a.id]||0),cc=credits(),cr=sum(cc,a=>debt(a)),lim=sum(cc,a=>Math.max(0,(+a.limit||0)-debt(a)));
+  sav=sum(A.filter(a=>a.type==='save'),a=>BAL[a.id]||0),cc=credits(),lr=loansRem(),cr=sum(cc,a=>debt(a))+lr,lim=sum(cc,a=>Math.max(0,(+a.limit||0)-debt(a)));
   return `<div class="box kpis"><div class="kpi"><div class="c">Дебет</div><div class="n ${deb<0?'neg':'pos'}">${fmt(deb)}</div><div class="c">готівка і картки${sav?' · накопичення '+fmt(sav):''}</div></div>
-  <div class="kpi"><div class="c">Кредит</div><div class="n ${cr?'neg':''}">${fmt(cr)}</div><div class="c">${cc.length?(cr?'борг по кредитках':'боргу немає'):'кредиток немає'}${lim?' · доступно '+fmt(lim):''}</div></div>
+  <div class="kpi"><div class="c">Кредит</div><div class="n ${cr?'neg':''}">${fmt(cr)}</div><div class="c">${cr?(lr?'кредитки '+fmt(cr-lr)+' · розстрочки '+fmt(lr):'борг по кредитках'):(cc.length?'боргу немає':'кредиток немає')}${lim?' · доступно '+fmt(lim):''}</div></div>
   <div class="kpi"><div class="c">Різниця</div><div class="n ${deb+sav-cr<0?'neg':''}">${fmt(deb+sav-cr)}</div><div class="c">дебет${sav?' + накопичення':''} − кредит</div></div></div>
   ${(()=>{const L=A.filter(a=>a.type==='credit'||a.type==='debit').map(canWithdraw).filter(x=>x!=null);return L.length?`<p class="hint" style="margin:6px 2px 0">Реально можна зняти з карток (з урахуванням комісій): <b>${fmt(sum(L))}</b></p>`:''})()}`}
 V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
-  if(!cc.length)return `${dcHTML()}<h2>Кредитки</h2><p class="empty">Кредитних карток немає.</p><button class="btn pri" data-a="accNew" data-v="credit">Додати кредитку</button>`;
-  return dcHTML()+ccTotalsHTML()+sugHTML()+`<h2>Кредитки</h2>`+cc.map(a=>{const d=debt(a),it=interest(a),r=(+a.rate||0)/100,dl=a.payBy?diff(td,a.payBy):null,use=a.limit?d/a.limit:0;
+  if(!cc.length)return `${dcHTML()}${ccTotalsHTML()}${planHTML()}<h2>Кредитки</h2><p class="empty">Кредитних карток немає.</p><button class="btn pri" data-a="accNew" data-v="credit">Додати кредитку</button>${loansHTML()}`;
+  return dcHTML()+ccTotalsHTML()+sugHTML()+planHTML()+`<h2>Кредитки</h2>`+cc.map(a=>{const d=debt(a),it=interest(a),r=(+a.rate||0)/100,dl=a.payBy?diff(td,a.payBy):null,use=a.limit?d/a.limit:0;
     const minP=Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0));
     const po=d?payoff(d,r,x=>Math.max(x*(+a.minPct||5)/100,Math.min(x,+a.minAbs||0))):null;
     const paidInt=sum(allTx().filter(t=>t.t==='e'&&t.acc===a.id&&t.c==='Відсотки і комісії'&&t.d.startsWith(yr)),t=>t.a);
@@ -707,7 +834,7 @@ V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
     <tr><td>Сплачено відсотків у ${yr}</td><td class="n">${fmt(paidInt)}</td></tr></tbody></table>
     ${d?`<label class="f" style="margin-top:12px">Скільки готові платити на місяць?<input inputmode="decimal" data-a="payCalc" data-id="${h(a.id)}" placeholder="наприклад, 3000"></label><p class="hint" id="pc_${h(a.id)}">Порахую, за скільки місяців закриєте борг і скільки переплатите.</p>`:''}
     <div class="btns"><button class="btn pri" data-a="payCard" data-id="${h(a.id)}">Погасити</button><button class="btn" data-a="recon" data-id="${h(a.id)}">Звірити з банком</button><button class="btn" data-a="nextPer" data-id="${h(a.id)}">Почався новий період</button><button class="btn" data-a="ccInt" data-id="${h(a.id)}">Записати нараховані відсотки</button></div></div>`}).join('')+
-  adviceHTML()+`<p class="hint">Розрахунки приблизні: банки рахують відсотки по-різному. Якщо банк нараховує відсотки з дати кожної покупки, коли пільговий період порушено, увімкніть «з дати покупки» в налаштуваннях картки.</p><div class="btns"><button class="btn" data-a="accNew" data-v="credit">Додати кредитку</button></div>`};
+  loansHTML()+adviceHTML()+`<p class="hint">Розрахунки приблизні: банки рахують відсотки по-різному. Якщо банк нараховує відсотки з дати кожної покупки, коли пільговий період порушено, увімкніть «з дати покупки» в налаштуваннях картки.</p><div class="btns"><button class="btn" data-a="accNew" data-v="credit">Додати кредитку</button></div>`};
 
 V.utilities=()=>{const td=today();um=um||mk(td);const m=um,hs=homes();
   const mnav=`<div class="mnav" style="margin-top:16px"><button class="btn sm" data-a="um" data-v="-1" aria-label="Попередній місяць">‹</button><b>${mName(m)}</b><button class="btn sm" data-a="um" data-v="1" aria-label="Наступний місяць">›</button></div>`;
@@ -976,6 +1103,10 @@ const A={
   bkSave:()=>backupNow(),
   bkLater:()=>bkLater(),
   recon:b=>recModal(acc(b.dataset.id)),
+  loanNew:()=>loanModal(null),
+  loanEdit:b=>loanModal(loans().find(x=>x.id===b.dataset.id)),
+  loanPay:b=>{const L=loans().find(x=>x.id===b.dataset.id);if(L)loanPayModal(L,false)},
+  loanEarly:b=>{const L=loans().find(x=>x.id===b.dataset.id);if(L)loanPayModal(L,true)},
   sugOk:b=>{const a=acc(b.dataset.id);if(!a||!a.sug)return;a.fee=a.sug.fee;a.feeSrc='learned';delete a.sug;a.u=Date.now();saveCfg();render();toast('Правило комісії оновлено')},
   sugNo:b=>{const a=acc(b.dataset.id);if(!a||!a.sug)return;a.sugNo=[...(a.sugNo||[]),JSON.stringify(a.sug.fee)];delete a.sug;saveCfg();render()},
   ftOk:b=>{const x=ftPending().find(o=>o.p.id===b.dataset.id);if(x)ftModal(x.from,x.p)},
@@ -1005,7 +1136,7 @@ document.addEventListener('change',e=>{if(['hm','ht','hc','ha','hw'].includes(e.
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!busyInput())render()},250));
 function busyInput(){const a=document.activeElement;return a&&a.matches('#view input,#view textarea,#view select')||!$('#mdl').hidden}
 let lastTab=null;
-function render(){pending=false;BAL=calcBal();MULTI=people().some(x=>x!==ME.name);status();const tab=TABS.includes(location.hash.slice(1))?location.hash.slice(1):'today';
+function render(){pending=false;BAL=calcBal();SIMC={};MULTI=people().some(x=>x!==ME.name);status();const tab=TABS.includes(location.hash.slice(1))?location.hash.slice(1):'today';
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===tab));
   $('#top').hidden=$('#qa').hidden=tab!=='today';
   if(tab==='today'){renderTop();renderQA()}
@@ -1031,6 +1162,7 @@ function nEvents(){const N=nset(),now=Date.now(),td=today(),m=mk(td),nm=addM(m,1
       if(N.meters&&H.svc.some(isMeter)&&!homeRec(H.id,mo))add('mt'+H.id+mo,dayIn(mo,H.remind),'Показники лічильників','Час подати показники: '+H.name,'utilities')}
     for(const r of S.cfg.rec)if(N.rec&&!(mo===m&&txOf(m).some(t=>t.k==='rec'&&t.rid===r.id)))add('rc'+r.id+mo,dayIn(mo,r.day),'Платіж: '+r.name,'Сьогодні платіж '+fmt(+r.amount),'today');
     for(const i of S.cfg.incomes)if(N.inc&&!(mo===m&&txOf(m).some(t=>t.k==='inc'&&t.rid===i.id)))add('in'+i.id+mo,dayIn(mo,i.day),'Очікується: '+i.name,fmt(+i.amount)+'. Позначте отримання в застосунку','today')}
+  if(N.rec)for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d)add('ln'+L.id+lc.next.d,lc.next.d,'Платіж: '+L.name,'Сьогодні платіж '+fmt(lc.next.a),'cards')}
   if(N.card)for(const a of credits()){const d=debt(a);if(!d||!a.payBy)continue;
     add('cc3'+a.id,addDays(a.payBy,-3),'Кредитка: '+a.name,'Через 3 дні кінець пільгового періоду. Покладіть '+fmt(d)+', щоб не платити відсотки','cards');
     add('cc0'+a.id,a.payBy,'Кредитка: '+a.name,'Сьогодні останній день пільгового періоду. Покладіть '+fmt(d)+', щоб не платити відсотки','cards')}
