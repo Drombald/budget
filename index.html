@@ -379,13 +379,19 @@ function fxSide(type,accId,toId){const A=acc(accId),T=acc(toId);
 function fxFormUpd(src,ids){const g=id=>document.getElementById(id);const s=fxSide(ids.type(),g(ids.acc).value,ids.to?g(ids.to).value:'');
   g(ids.wa).hidden=g(ids.wr).hidden=!s;if(!s)return;const c=s.a.cur;g(ids.la).textContent='Сума у валюті, '+CUR[c];
   const fr=g(ids.r),fa=g(ids.fa),am=g(ids.amt);
-  if(!fr.value.trim()){const r=s.buy?fxRate(c):(s.x?fxBuy(c)?.v:fxRate(c));if(r)fr.value=r}
-  const R=num(fr.value),F=num(fa.value),U=num(am.value);
-  if(src===ids.fa&&R&&F)am.value=r2(F*R);else if(src===ids.r&&R){if(F)am.value=r2(F*R);else if(U)fa.value=r2(U/R)}else if(src===ids.amt&&R&&U&&!F)fa.value=r2(U/R);else if(src===ids.amt&&R&&U&&F)fa.value=r2(U/R)}
+  // що ввела людина, а що пораховано: введене ніколи не перезаписуємо
+  const el=src&&g(src);if(el)el.dataset.man=el.value.trim()?String(Date.now()):'';
+  if(!fr.value.trim()&&fr.dataset.man!=='0'){const r=s.buy?fxRate(c):(s.x?fxBuy(c)?.v:fxRate(c));if(r){fr.value=fxRateTxt(r).replace(/\s/g,'').replace(',','.');fr.dataset.man=''}}
+  const R=num(fr.value),F=num(fa.value),U=num(am.value),mU=+am.dataset.man||0,mF=+fa.dataset.man||0,mR=+fr.dataset.man||0;
+  if(src===ids.amt||src===ids.fa){
+    if(mU&&mF&&U&&F&&!mR)fr.value=r2(U/F);                         // обидві суми введено → курс рахується сам
+    else if(src===ids.amt&&R&&U){fa.value=r2(U/R);fa.dataset.man=''} // гривні → валюта
+    else if(src===ids.fa&&R&&F){am.value=r2(F*R);am.dataset.man=''}  // валюта → гривні
+  }else if(src===ids.r&&R){if(mF>=mU&&F){am.value=r2(F*R);am.dataset.man=''}else if(U){fa.value=r2(U/R);fa.dataset.man=''}}}
 const QFX={type:()=>qType,acc:'qAcc',to:'qTo',wa:'qFaW',wr:'qFrW',la:'qFaL',fa:'qFa',r:'qFr',amt:'qAmt'};
 const EFX={type:()=>fv('eT'),acc:'eAc',to:'eTo',wa:'eFaW',wr:'eFrW',la:'eFaL',fa:'eFa',r:'eFr',amt:'eA'};
 document.addEventListener('input',e=>{const id=e.target.id;if(['qAmt','qFa','qFr'].includes(id))fxFormUpd(id,QFX);if(['eA','eFa','eFr'].includes(id)&&$('#eFa'))fxFormUpd(id,EFX)});
-document.addEventListener('change',e=>{const id=e.target.id;if(['qAcc','qTo'].includes(id)){$('#qFr').value='';fxFormUpd(id,QFX)}if(['eAc','eTo','eT'].includes(id)&&$('#eFa')){$('#eFr').value='';fxFormUpd(id,EFX)}});
+document.addEventListener('change',e=>{const id=e.target.id;if(['qAcc','qTo'].includes(id)){$('#qFr').value='';['qFr','qFa','qAmt'].forEach(k=>$('#'+k).dataset.man='');fxFormUpd(null,QFX)}if(['eAc','eTo','eT'].includes(id)&&$('#eFa')){$('#eFr').value='';['eFr','eFa','eA'].forEach(k=>$('#'+k).dataset.man='');fxFormUpd(null,EFX)}});
 /* ---------- житло: кілька квартир, гнучкі тарифи ---------- */
 const isMeter=s=>s.type==='meter'||s.type==='tier'||s.type==='zone2';
 const homes=()=>S.cfg.homes;
@@ -486,7 +492,7 @@ const TABS=['today','history','analysis','cards','utilities','setup'];
 let qType='e',qCat=null,hf={q:'',t:'',c:'',a:'',m:'',w:''},am=null,um=null,uh='';
 const insHTML=a=>a.length?`<ul class="ins">${a.map(x=>`<li class="${x.l}">${x.t}</li>`).join('')}</ul>`:'<p class="empty">Поки що нічого важливого. Підказки з’являться, коли накопичаться записи.</p>';
 function txRow(t){const cat=t.t==='x'?accName(t.acc)+' → '+accName(t.to):t.c;
-  return `<div class="it" data-a="edit" data-id="${h(t.id)}" data-m="${h(mk(t.d))}"><div class="l"><div class="t">${h(t.n||cat)}</div><div class="s">${t.n?h(cat)+' · ':''}${t.t==='x'?'':h(accName(t.acc))}${+t.fa?' · '+nf(t.fa)+' '+(CUR[(acc(t.to)?.type==='fx'?acc(t.to):acc(t.acc))?.cur]||'')+' по '+fxRateTxt(t.a/t.fa):''}${MULTI&&t.by?' · '+h(t.by):''}</div></div><div class="v ${t.t==='e'?'neg':t.t==='i'?'pos':''}">${t.t==='e'?'−':t.t==='i'?'+':''}${fmt(t.a,t.a%1?2:0).replace('−','')}</div></div>`}
+  return `<div class="it" data-a="edit" data-id="${h(t.id)}" data-m="${h(mk(t.d))}"><div class="l"><div class="t">${h(t.n||cat)}</div><div class="s">${[t.n?h(cat):'',t.t==='x'?'':h(accName(t.acc)),+t.fa?nf(t.fa)+' '+(CUR[(acc(t.to)?.type==='fx'?acc(t.to):acc(t.acc))?.cur]||'')+' по '+fxRateTxt(t.a/t.fa):'',MULTI&&t.by?h(t.by):''].filter(Boolean).join(' · ')}</div></div><div class="v ${t.t==='e'?'neg':t.t==='i'?'pos':''}">${t.t==='e'?'−':t.t==='i'?'+':''}${fmt(t.a,t.a%1?2:0).replace('−','')}</div></div>`}
 
 // Пункти жовтої панелі «Сьогодні»: кожен можна показати або сховати в «Ще» (налаштування цього телефона)
 const TOPI={daily:'Денний ліміт',spent:'Витрачено сьогодні',liquid:'Гроші на рахунках',planned:'Відкладено на платежі',cash:'Готівка',debit:'Дебет (картки)',credit:'Кредит (борг по кредитках)'};
@@ -778,7 +784,7 @@ document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.datase
 function quickAdd(cat){const fs=fxSide(qType,$('#qAcc').value,$('#qTo').value),fa0=num($('#qFa').value),fr0=num($('#qFr').value);
   let a=num($('#qAmt').value);if(a<=0&&fs&&fa0>0&&fr0>0)a=fa0*fr0;if(a<=0){$('#qAmt').focus();toast('Спершу введіть суму');return}
   const t={id:uid(),t:qType,a:Math.round(a*100)/100,acc:$('#qAcc').value,d:$('#qDate').value||today(),n:$('#qNote').value.trim()};
-  if(fs){const fa=fa0>0?fa0:(fr0>0?a/fr0:0);if(fa>0){t.fa=r2(fa);t.rate=r2(a/fa)}$('#qFa').value='';$('#qFr').value=''}
+  if(fs){const fa=fa0>0?fa0:(fr0>0?a/fr0:0);if(fa>0){t.fa=r2(fa);t.rate=r2(a/fa)}$('#qFa').value='';$('#qFr').value='';['qFr','qFa','qAmt'].forEach(k=>$('#'+k).dataset.man='')}
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
   const fi=$('#qFee'),man=fi.dataset.man==='1';let fee=num(fi.value);
   if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d),null,t.to);fee=r?r.fee:0}
@@ -1017,7 +1023,7 @@ function confirmBtn(e,f){if(e.dataset.sure){f()}else{e.dataset.sure=1;e.textCont
 function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).map(x=>[x,x]),t.c);
   modal(isNew?'Новий запис':'Редагувати запис',`
   <label class="f">Тип<select id="eT">${opt([['e','Витрата'],['i','Дохід'],['x','Переказ']],t.t)}</select></label>
-  <label class="f">Сума, ₴<input id="eA" inputmode="decimal" value="${h(t.a??'')}" required></label>
+  <label class="f">Сума, ₴<input id="eA" inputmode="decimal" value="${h(t.a??'')}"></label>
   <label class="f" id="eCw">Категорія<select id="eC">${catOpts(t.t)}</select></label>
   <label class="f">${t.t==='x'?'Звідки':'Рахунок'}<select id="eAc">${accOpts(t.acc)}</select></label>
   <label class="f" id="eTw">Куди<select id="eTo">${accOpts(t.to)}</select></label>
@@ -1026,7 +1032,7 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
   <label class="f">Дата<input id="eD" type="date" value="${h(t.d)}"></label>
   <label class="f">Коментар<input id="eN" value="${h(t.n||'')}"></label>
   ${isNew?'<label class="f" id="eFw">Комісія, ₴<input id="eF" inputmode="decimal" placeholder="необов’язково"><span class="hint" id="eFH" style="margin:0;font-weight:400"></span></label>':''}`,
-  [{t:'Зберегти',c:'pri',sub:1,f:()=>{const a=num(fv('eA'));if(a<=0){$('#eA').focus();return}
+  [{t:'Зберегти',c:'pri',sub:1,f:()=>{let a=num(fv('eA'));if(a<=0&&$('#eFa')&&!$('#eFaW').hidden&&num(fv('eFa'))>0&&num(fv('eFr'))>0)a=num(fv('eFa'))*num(fv('eFr'));if(a<=0){$('#eA').focus();return toast('Впишіть суму в гривнях або у валюті')}
      const n={...t,t:fv('eT'),a:Math.round(a*100)/100,acc:fv('eAc'),d:fv('eD')||today(),n:fv('eN').trim()};
      if(n.t==='x'){n.to=fv('eTo');delete n.c;if(n.to===n.acc)return toast('Оберіть різні рахунки')}else{n.c=fv('eC');delete n.to}
      if(fxSide(n.t,n.acc,n.to)){const F=num(fv('eFa'))||(num(fv('eFr'))?n.a/num(fv('eFr')):0);if(F>0){n.fa=r2(F);n.rate=r2(n.a/F)}}else{delete n.fa;delete n.rate}
