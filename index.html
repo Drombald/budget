@@ -127,6 +127,22 @@ nav.tabs a.on svg{stroke-width:2.4}
 .svc2 .grid{margin-top:8px}
 .svc2 .src{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
 .mut{color:var(--mut)}
+details.dt{margin-top:14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+details.dt>summary{list-style:none;cursor:pointer;padding:14px 40px 14px 16px;font-weight:700;font-size:17px;display:block;position:relative}
+details.dt>summary::-webkit-details-marker{display:none}
+details.dt>summary::after{content:'▾';color:var(--mut);position:absolute;right:16px;top:14px;transition:transform .2s}
+details.dt[open]>summary::after{transform:rotate(180deg)}
+details.dt>summary small{display:block;font-weight:400;font-size:13px;color:var(--mut);margin-top:2px}
+.dtb{padding:0 16px 14px}
+details.dt.lite{background:none;border:0;margin-top:8px}
+details.dt.lite>summary{padding:8px 28px 8px 2px;font-size:15px;font-weight:600;color:var(--mut)}
+details.dt.lite>summary::after{right:4px;top:8px}
+details.dt.lite .dtb{padding:0}
+details.svc2>summary{list-style:none;cursor:pointer;padding:10px 0;font-weight:600;display:flex;gap:8px}
+details.svc2>summary::-webkit-details-marker{display:none}
+details.svc2>summary::after{content:'▾';color:var(--mut);margin-left:auto}
+details.svc2[open]>summary::after{content:'▴'}
+details.svc2>summary small{font-weight:400;color:var(--mut)}
 td.n .tag{display:table;margin:3px 0 0 auto}td.n{overflow-wrap:anywhere}
 .tag{display:inline-block;font-size:12px;padding:0 6px;border-radius:6px;border:1px solid var(--line);color:var(--mut);margin-left:4px;font-weight:400}
 .rd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,9em);gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -160,9 +176,12 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
       <label class="f" id="qToW" hidden><span style="display:flex;justify-content:space-between;align-items:center">Куди<button type="button" class="btn sm" data-a="qSwap" title="Поміняти «Рахунок» і «Куди» місцями" style="min-height:28px;padding:0 10px">⇄ поміняти</button></span><select id="qTo"></select></label>
       <label class="f" id="qFaW" hidden><span id="qFaL">Сума у валюті</span><input id="qFa" inputmode="decimal" autocomplete="off"></label>
       <label class="f" id="qFrW" hidden>Курс, ₴<input id="qFr" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <details class="dt lite" id="qMore" data-k="qmore"><summary>Більше: дата, коментар, комісія <small id="qMoreS"></small></summary><div class="dtb"><div class="grid" style="margin-top:4px">
       <label class="f">Дата<input id="qDate" type="date"></label>
       <label class="f">Коментар<input id="qNote" list="qNotes" autocomplete="off" placeholder="необов’язково"></label>
       <label class="f" id="qFeeW">Комісія, ₴<input id="qFee" inputmode="decimal" autocomplete="off" placeholder="необов’язково"><span class="hint" id="qFeeH" style="margin:0;font-weight:400"></span></label>
+    </div></div></details><div>
     </div>
     <datalist id="qNotes"></datalist>
     <div class="btns"><button class="btn pri" data-a="qadd" id="qAdd">Додати</button></div>
@@ -459,7 +478,7 @@ function insights(){
     if(a.payBy){const dl=diff(td,a.payBy);
       if(dl<0)out.push({l:'w',t:`Пільговий період по «${h(a.name)}» закінчився ${fd(a.payBy)}. Ймовірно, вже нараховуються відсотки, приблизно ${fmt(it.month)} на місяць. Якщо борг уже погашено, оновіть дату на вкладці «Рахунки».`});
       else if(dl<=5)out.push({l:'w',t:`До кінця пільгового періоду по «${h(a.name)}» ${dl===0?'залишився останній день':'залишилось '+dl+' дн.'}. Погасіть ${fmt(d)}, щоб не платити приблизно ${fmt(it.month+it.retro)} відсотків.`})}
-    else out.push({l:'y',t:`Вкажіть дату кінця пільгового періоду для «${h(a.name)}», щоб отримувати нагадування.`});
+
     if(a.limit&&d/a.limit>0.8)out.push({l:'w',t:`«${h(a.name)}» використана на ${Math.round(d/a.limit*100)}% ліміту.`})}
   for(const i of c.incomes)if(dayIn(m,i.day)===td&&!paid('inc',i.id))out.push({l:'y',t:`Сьогодні очікується «${h(i.name)}». Позначте отримання нижче.`});
   for(const r of c.rec){const d=dayIn(m,r.day);if(d<td&&!paid('rec',r.id))out.push({l:'w',t:`Не позначено оплату «${h(r.name)}» (до ${fd(d)}).`})}
@@ -640,16 +659,16 @@ function adviceHTML(){const v=advice();if(!v)return '';const best=Math.max(v.A,v
   let tip;if(best<=50)tip=`Тримати гроші на дебеті зараз не гірше: виграш від перенесення на «${h(v.top.name)}» менший за 50 ₴ на місяць.`;
   else if(v.B>=v.A)tip=`Зарплату одразу на «${h(v.top.name)}» (${nf(+v.top.rate||0)}%), крім ~${fmt(v.need)} на готівку, перекази й комуналку: їх лишайте на дебеті. Покупки — з «${h(v.top.name)}».`;
   else tip=`Зарплату одразу на «${h(v.top.name)}» (${nf(+v.top.rate||0)}%) і тратити з неї.`;
-  return `<h2>Де вигідніше тримати гроші</h2><div class="box"><p style="margin:0"><b>${tip}</b></p>
+  return det('advice','Де вигідніше тримати гроші'+(best>50?`<small>виграш ~${fmt(best)}/міс</small>`:''),`<p style="margin:0"><b>${tip}</b></p>
   ${best>50?`<table style="margin-top:8px"><tbody>${row('Менше відсотків по «'+h(v.top.name)+'»',v.B>=v.A?v.moved*(+v.top.rate||0)/100:v.save,'pos')}${v.B<v.A?row('Комісії за зняття й перекази з кредитки',-v.feeA,'neg'):''}${v.cbLoss?row('Менше кешбеку',-v.cbLoss,'neg'):''}${v.depLoss?row('Менше % на залишок дебету',-(v.B>=v.A?v.depLoss*(v.moved/v.avg):v.depLoss),'neg'):''}
   <tr><td><b>Виграш на місяць</b></td><td class="n pos"><b>~${fmt(best)}</b></td></tr></tbody></table>`:''}
-  <p class="hint" style="margin:6px 0 0">Чому: за останні 30 днів на дебетових картках у середньому лежало ${fmt(v.avg)}, а «${h(v.top.name)}» нараховує ${nf(+v.top.rate||0)}% на місяць на борг. Готівка, перекази, оренда й комуналка: ${fmt(v.need)} на місяць.${v.est?' Комісію кредитки взято орієнтовно: уточніть її в налаштуваннях картки.':''}${v.top.retro?' Увага: ця картка нараховує відсотки з дати покупки, якщо не погасити борг у пільговий період.':''}</p></div>`}
+  <p class="hint" style="margin:6px 0 0">Чому: за останні 30 днів на дебетових картках у середньому лежало ${fmt(v.avg)}, а «${h(v.top.name)}» нараховує ${nf(+v.top.rate||0)}% на місяць на борг. Готівка, перекази, оренда й комуналка: ${fmt(v.need)} на місяць.${v.est?' Комісію кредитки взято орієнтовно: уточніть її в налаштуваннях картки.':''}${v.top.retro?' Увага: ця картка нараховує відсотки з дати покупки, якщо не погасити борг у пільговий період.':''}</p>`)}
 // Підсумки по кредитках
 function ccTotalsHTML(){const cc=credits().filter(a=>debt(a)>0),lp=sum(loans(),L=>{const c=loanCalc(L);return c.next&&c.next.d&&mk(c.next.d)===mk(today())?c.next.a:0});if(!cc.length&&!lp)return '';
   const it=sum(cc,a=>interest(a).month),mp=sum(cc,a=>{const d=debt(a);return Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0))});
   const gp=cc.filter(a=>a.payBy&&a.payBy>=today()).sort((x,y)=>x.payBy<y.payBy?-1:1)[0];
-  return `<div class="box" style="margin-top:8px"><table><tbody><tr><td>Відсотки за місяць, якщо не погасити</td><td class="n neg">~${fmt(it)}</td></tr>
-  <tr><td>Обов’язкові платежі по кредитках</td><td class="n">${fmt(mp)}</td></tr>${lp?`<tr><td>Розстрочки й позики цього місяця</td><td class="n">${fmt(lp)}</td></tr>`:''}${gp?`<tr><td>Найближчий кінець пільгового періоду</td><td class="n">${h(gp.name)}, ${fd(gp.payBy)}</td></tr>`:''}</tbody></table></div>`}
+  return det('cctot','Підсумки по кредитках'+`<small>обов’язкові ${fmt(mp+lp)}</small>`,`<table><tbody><tr><td>Відсотки за місяць, якщо не погасити</td><td class="n neg">~${fmt(it)}</td></tr>
+  <tr><td>Обов’язкові платежі по кредитках</td><td class="n">${fmt(mp)}</td></tr>${lp?`<tr><td>Розстрочки й позики цього місяця</td><td class="n">${fmt(lp)}</td></tr>`:''}${gp?`<tr><td>Найближчий кінець пільгового періоду</td><td class="n">${h(gp.name)}, ${fd(gp.payBy)}</td></tr>`:''}</tbody></table>`)}
 function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
   return L.map(a=>`<div class="box" style="border-left:4px solid var(--yel)"><b>${h(a.name)}: схоже, ${h(a.sug.why)}</b><p class="hint" style="margin:4px 0 0">Нове правило: ${h(ruleText({fee:a.sug.fee}))}. Зараз: ${h(ruleText(a))}.</p>
   <div class="btns"><button class="btn sm pri" data-a="sugOk" data-id="${h(a.id)}">Оновити правило</button><button class="btn sm" data-a="sugNo" data-id="${h(a.id)}">Ні</button></div></div>`).join('')}
@@ -777,8 +796,9 @@ function planHTML(){const P=pset(),D=debtsList(),totD=sum(D,d=>d.bal),debtMode=t
       else if(g)gl='<p class="pos" style="margin:8px 0 0">Ціль досягнуто ✓</p>';
     body=`<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="c">Можна відкладати</div><div class="n pos">${fmt(B)}</div><div class="c">на місяць</div></div><div class="kpi"><div class="c">Накопичено</div><div class="n">${fmt(sav)}</div><div class="c">рахунки «Накопичення»</div></div><div class="kpi"><div class="c">За рік</div><div class="n">${fmt(sav+B*12)}</div><div class="c">якщо так триматиметься</div></div></div>${gl}
     ${totD>0.5?`<p class="hint">Борг ${fmt(totD)} менший за поріг ${fmt(+P.thr||0)} (змінюється в «Ще» → «Налаштування застосунку»), тому показано план накопичень.</p>`:''}`}
-  return `<h2 style="color:${col}">${debtMode?'План погашення':'План накопичень'}</h2><div class="box" style="border-left:4px solid ${col}">${ctl}${body}
-  ${debtMode?`<label class="ck" style="margin-top:8px"><input type="checkbox" data-pl="reserve"${P.reserve?' checked':''}> Резервувати суму за планом у денному ліміті</label>`:''}</div>`}
+  return `<h2 style="color:${col}">${debtMode?'План погашення':'План накопичень'}</h2><div class="box" style="border-left:4px solid ${col}">${body}
+  <details class="dt lite" data-k="plan-set"${dOpen('plan-set',B<=0)?' open':''}><summary>Налаштувати план <small>дохід ${fmt(inc)} · витрати ${fmt(exp)}</small></summary><div class="dtb">${ctl}
+  ${debtMode?`<label class="ck" style="margin-top:8px"><input type="checkbox" data-pl="reserve"${P.reserve?' checked':''}> Резервувати суму за планом у денному ліміті</label>`:''}</div></details></div>`}
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.pl;if(!k)return;const P=S.cfg.plan=Object.assign({},pset());
   P[k]=e.target.type==='checkbox'?e.target.checked:['inc','exp','thr','goal','extra'].includes(k)?num(e.target.value):e.target.value;saveCfg();render()});
 function quickAdd(cat){const fs=fxSide(qType,$('#qAcc').value,$('#qTo').value),fa0=num($('#qFa').value),fr0=num($('#qFr').value);
@@ -789,7 +809,10 @@ function quickAdd(cat){const fs=fxSide(qType,$('#qAcc').value,$('#qTo').value),f
   const fi=$('#qFee'),man=fi.dataset.man==='1';let fee=num(fi.value);
   if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d),null,t.to);fee=r?r.fee:0}
   LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';fi.value='';fi.dataset.man='';$('#qFeeH').textContent='';qCat=null;addWithFee(t,fee,man);$('#qAmt').focus()}
-const qFeeUpd=()=>feeHint($('#qAcc').value,num($('#qAmt').value),qType,null,$('#qFee'),$('#qFeeH'),$('#qTo').value);
+const qFeeUpd=()=>{feeHint($('#qAcc').value,num($('#qAmt').value),qType,null,$('#qFee'),$('#qFeeH'),$('#qTo').value);qMoreUpd()};
+function qMoreUpd(){const p=[],d=$('#qDate').value,f=num($('#qFee').value),n=$('#qNote').value.trim();if(d&&d!==today())p.push(fd(d));if(n)p.push('коментар');if(f)p.push('комісія '+fmt(f,f%1?2:0));$('#qMoreS').textContent=p.join(' · ')}
+document.addEventListener('input',e=>{if(['qDate','qNote','qFee'].includes(e.target.id))qMoreUpd()});
+document.addEventListener('change',e=>{if(e.target.id==='qDate')qMoreUpd()});
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='qFee')e.target.dataset.man=e.target.value.trim()===''?'':'1';
   if(id==='qAmt')qFeeUpd();if(id==='eF')e.target.dataset.man=e.target.value.trim()===''?'':'1';if(['eA'].includes(id)&&window.__eFeeUpd)window.__eFeeUpd()});
 document.addEventListener('change',e=>{const id=e.target.id;if(id==='qAcc'||id==='qTo')qFeeUpd();if(['eAc','eT','eC','eTo'].includes(id)&&window.__eFeeUpd)window.__eFeeUpd()});
@@ -874,7 +897,8 @@ V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
     return `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><h3>${h(a.name)}</h3><button class="btn sm" data-a="accEdit" data-id="${h(a.id)}">Налаштування</button></div>
     <div class="total ${d?'neg':''}">${d?'Борг '+fmt(d):'Боргу немає'}</div>
     ${a.limit?`<div class="meter"><i class="${use>0.8?'hot':''}" style="width:${Math.min(100,use*100)}%"></i></div><div class="hint">Використано ${Math.round(use*100)}% з ліміту ${fmt(+a.limit)}${srcTag(a.limitSrc)} · доступно ${fmt(Math.max(0,a.limit-d))}${canWithdraw(a)!=null?` · <span class="mut">можна зняти ${fmt(canWithdraw(a))}</span>`:''}</div>`:'<div class="hint">Ліміт невідомий: натисніть «Звірити з банком», і він порахується сам.</div>'}
-    <table style="margin-top:10px"><tbody>
+    ${a.payBy?`<div class="hint">Пільговий період до ${fd(a.payBy)}${dl>=0?' (через '+dl+' дн.)':' — минув'}${d&&dl>0?' · відкладайте '+fmt(d/dl)+' на день':''}</div>`:''}
+    <details class="dt lite" data-k="cc-${h(a.id)}"${dOpen('cc-'+a.id)?' open':''}><summary>Детальніше: ставка, комісія, мінімум, відсотки</summary><div class="dtb">    <table style="margin-top:10px"><tbody>
     <tr><td>Кінець пільгового періоду</td><td class="n">${a.payBy?fd(a.payBy)+(dl>=0?' (через '+dl+' дн.)':' (минув)'):'не вказано'}</td></tr>
     ${d&&dl>0?`<tr><td>Щоб встигнути, відкладайте</td><td class="n"><b>${fmt(d/dl)} на день</b></td></tr>`:''}
     <tr><td>Ставка</td><td class="n">${+a.rate||0}% на місяць (~${Math.round((+a.rate||0)*12)}% річних)${srcTag(a.rateSrc)}</td></tr>
@@ -884,7 +908,7 @@ V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
     <tr><td>Мінімальний платіж</td><td class="n">${fmt(minP)}${srcTag(a.minSrc)}</td></tr>
     <tr><td>Якщо платити лише мінімум</td><td class="n">${!d?'—':po?po.m+' міс., переплата ~'+fmt(po.tot):'борг не зменшується'}</td></tr>
     <tr><td>Сплачено відсотків у ${yr}</td><td class="n">${fmt(paidInt)}</td></tr></tbody></table>
-    ${d?`<label class="f" style="margin-top:12px">Скільки готові платити на місяць?<input inputmode="decimal" data-a="payCalc" data-id="${h(a.id)}" placeholder="наприклад, 3000"></label><p class="hint" id="pc_${h(a.id)}">Порахую, за скільки місяців закриєте борг і скільки переплатите.</p>`:''}
+    ${d?`<label class="f" style="margin-top:12px">Скільки готові платити на місяць?<input inputmode="decimal" data-a="payCalc" data-id="${h(a.id)}" placeholder="наприклад, 3000"></label><p class="hint" id="pc_${h(a.id)}">Порахую, за скільки місяців закриєте борг і скільки переплатите.</p>`:''}</div></details>
     <div class="btns"><button class="btn pri" data-a="payCard" data-id="${h(a.id)}">Погасити</button><button class="btn" data-a="recon" data-id="${h(a.id)}">Звірити з банком</button><button class="btn" data-a="nextPer" data-id="${h(a.id)}">Почався новий період</button><button class="btn" data-a="ccInt" data-id="${h(a.id)}">Записати нараховані відсотки</button></div></div>`}).join('')+
   loansHTML()+adviceHTML()+`<p class="hint">Розрахунки приблизні: банки рахують відсотки по-різному. Якщо банк нараховує відсотки з дати кожної покупки, коли пільговий період порушено, увімкніть «з дати покупки» в налаштуваннях картки.</p>`};
 
@@ -938,8 +962,9 @@ function drawBill(){const el=$('#bill');if(!el)return;const H=home(uh);if(!H)ret
   if(H.role==='let')tot=(rent?row('Оренда',fmt(rent,2)):'')+row('<b>Виставити квартирантам</b>',`<b class="pos">${fmt(rent+b.bill,2)}</b>`)+(b.bill+b.me?row('Ми платимо постачальникам',fmt(b.bill+b.me,2)):'')+(b.none?row('Квартиранти платять напряму',fmt(b.none,2)):'');
   el.innerHTML=`<table style="margin-top:12px"><tbody>${b.lines.map(l=>`<tr><td>${h(l.name)}${tag(l)}<div class="hint" style="margin:0">${h(l.desc)}</div></td><td class="n">${fmt(l.sum,2)}</td></tr>`).join('')}${tot}</tbody></table>${b.first&&H.svc.some(isMeter)?'<p class="hint">Щоб порахувати споживання вже цього місяця, заповніть «Точку відліку» (показники на початок, можна 0). Інакше ці показники стануть точкою відліку для наступного місяця.</p>':''}`}
 const tLabel={fixed:'Сума на місяць, ₴',area:'Тариф за м², ₴',person:'Тариф за людину, ₴',zone2:'Тариф день, ₴',tier:'Тариф до порогу, ₴'};
-function svcRow(s,role,ms){const w=WH[role].some(x=>x[0]===s.w)?s.w:WH[role][0][0];
-  return `<div class="svc2" data-sid="${h(s.id)}"><div class="grid">
+function svcRow(s,role,ms,open){const w=WH[role].some(x=>x[0]===s.w)?s.w:WH[role][0][0];
+  const seas=Array.isArray(s.mon)&&s.mon.length&&s.mon.length<12?' · сезонно':'';
+  return `<details class="svc2" data-sid="${h(s.id)}"${open?' open':''}><summary>${h(s.name||'Нова послуга')} <small>· ${h(ST[s.type]||'')} · ${nf(+s.tariff||0)} ₴${seas}</small></summary><div class="grid">
   <label class="f">Назва<input data-f="name" value="${h(s.name)}" placeholder="Інтернет, Газ…"></label>
   <label class="f">Як рахується<select data-f="type">${opt(Object.entries(ST),s.type)}</select></label>
   <label class="f">${tLabel[s.type]||'Тариф за одиницю, ₴'}<input data-f="tariff" inputmode="decimal" value="${h(s.tariff??'')}"></label>
@@ -949,13 +974,13 @@ function svcRow(s,role,ms){const w=WH[role].some(x=>x[0]===s.w)?s.w:WH[role][0][
   ${role!=='own'?`<label class="f">Хто платить<select data-f="w">${opt(WH[role],w)}</select></label>`:''}</div>
   ${s.type==='from'?`<div class="src"><span class="hint" style="margin:0">Сума спожитого за лічильниками:</span>${ms.filter(x=>x.id!==s.id).map(x=>`<label class="ck"><input type="checkbox" data-src="${h(x.id)}"${(s.src||[]).includes(x.id)?' checked':''}> ${h(x.name||'без назви')}</label>`).join('')||'<span class="hint" style="margin:0">спершу додайте лічильники</span>'}</div>`:''}
   <div class="src"><span class="hint" style="margin:0">Нараховується в місяцях:</span>${MG.map((n,i)=>`<label class="ck"><input type="checkbox" data-mon="${i+1}"${!Array.isArray(s.mon)||!s.mon.length||s.mon.includes(i+1)?' checked':''}> ${n}</label>`).join('')}</div>
-  <div class="btns"><button type="button" class="btn sm dng" data-a="svcDel">Видалити рядок</button></div></div>`}
+  <div class="btns"><button type="button" class="btn sm dng" data-a="svcDel">Видалити рядок</button></div></details>`}
 function readRow(r){const g=f=>r.querySelector(`[data-f=${f}]`);
   return{id:r.dataset.sid,name:g('name').value.trim(),type:g('type').value,tariff:num(g('tariff').value),tariff2:g('tariff2')?num(g('tariff2').value):0,lim:g('lim')?num(g('lim').value):0,
     unit:g('unit')?g('unit').value.trim():'',w:g('w')?g('w').value:'',src:[...r.querySelectorAll('[data-src]')].filter(i=>i.checked).map(i=>i.dataset.src),
     mon:(m=>m.length===12?[]:m)([...r.querySelectorAll('[data-mon]')].filter(i=>i.checked).map(i=>+i.dataset.mon))}}
-function rerenderRows(){const el=$('#svcs');if(!el)return;const role=fv('hR')||'own',rows=[...el.querySelectorAll('.svc2')].map(readRow),ms=rows.filter(isMeter);
-  el.innerHTML=rows.map(s=>svcRow(s,role,ms)).join('')}
+function rerenderRows(open){const el=$('#svcs');if(!el)return;const role=fv('hR')||'own',op=new Set([...el.querySelectorAll('.svc2[open]')].map(x=>x.dataset.sid));if(open)op.add(open);
+  const rows=[...el.querySelectorAll('.svc2')].map(readRow),ms=rows.filter(isMeter);el.innerHTML=rows.map(s=>svcRow(s,role,ms,op.has(s.id))).join('')}
 function homeModal(H0){const isNew=!H0;
   const H=H0?clone(H0):fixHome({id:uid(),name:'',role:'rent',area:0,people:1,acc:S.cfg.accs.find(a=>a.type!=='credit')?.id||'',rent:0,rentDay:1,
     svc:[{id:uid(),name:'Електроенергія',type:'meter',unit:'кВт·год',tariff:4.32},{id:uid(),name:'Інтернет',type:'fixed',tariff:0}]});
@@ -966,7 +991,7 @@ function homeModal(H0){const isNew=!H0;
   <label class="f"><span id="hAccL">Рахунок для оплат</span><select id="hAcc"><option value="">—</option>${accOpts(H.acc)}</select></label>
   <div class="grid" style="margin:0"><label class="f">Площа, м²<input id="hArea" inputmode="decimal" value="${h(H.area)}"></label><label class="f">Людей<input id="hPpl" inputmode="numeric" value="${h(H.people)}"></label><label class="f">Нагадати про показники з числа<input id="hRem" inputmode="numeric" value="${h(H.remind)}"></label></div>
   <h3 style="margin:8px 0 0">Тарифи і послуги</h3>
-  <p class="hint" style="margin:0">Перевірте тарифи за своїми квитанціями. «Фіксована сума» підходить для інтернету, вивозу сміття, домофону. «Від інших лічильників» підходить, наприклад, для водовідведення (холодна + гаряча вода). Для сезонних послуг, як-от опалення, зніміть галочки з місяців, коли вони не нараховуються.</p>
+  <p class="hint" style="margin:0">Натисніть на рядок, щоб змінити його. Перевірте тарифи за своїми квитанціями. «Фіксована сума» підходить для інтернету, вивозу сміття, домофону. «Від інших лічильників» підходить, наприклад, для водовідведення (холодна + гаряча вода). Для сезонних послуг, як-от опалення, зніміть галочки з місяців, коли вони не нараховуються.</p>
   <div id="svcs">${H.svc.map(s=>svcRow(s,H.role,H.svc.filter(isMeter))).join('')}</div>
   <div class="btns" style="margin:0"><button type="button" class="btn" data-a="svcAdd">Додати рядок</button></div>
   <p class="hint" style="margin:0">Житло й тарифи спільні: після синхронізації вони будуть на обох телефонах. Рахунок для оплат у кожного свій. Якщо місяць уже збережено, після зміни тарифів натисніть «Оновити розрахунок».</p>`,
@@ -986,38 +1011,43 @@ const payAcc=H=>acc(H.acc)?H.acc:(S.cfg.accs.find(a=>a.type==='debit')||S.cfg.ac
 const rv=x=>x==null||x===''?'?':nf(x);
 
 V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="${h(x.id)}"><div class="l"><div class="t">${h(x.name)}</div><div class="s">${h(x.day)} числа · ${h(accName(x.acc))}${x.cat?' · '+h(x.cat):''}</div></div><div class="v">${fmt(+x.amount)}</div></div>`;
-  return `<h2>Цей телефон і синхронізація</h2><div class="grid"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
+  const lb=LS.get('lastBk'),held=[S.myCopy,...Object.values(S.vaults)].filter(Boolean),dd=x=>fd(ds(new Date(x)));
+  const sm=x=>`<small>${x}</small>`;
+  return `<h2>Ще</h2>`+
+  det('s-sync','Цей телефон і синхронізація'+sm(ME.last?'синхр. '+fd(ds(new Date(ME.last))):'ще не було'),`<div class="grid" style="margin-top:0"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
   <label class="f">Якщо запис змінили на обох телефонах одночасно, перемагає<select id="meR">${opt([['host','версія цього телефона'],['guest','версія іншого телефона']],ME.role)}</select></label></div>
   <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn pri" data-a="sync">Синхронізувати через Wi-Fi</button></div>
-  <p class="hint">Рахунки, картки й записи зберігаються лише на цьому телефоні і нікуди не передаються. Під час синхронізації телефони з’єднуються напряму через вашу Wi-Fi мережу, без серверів, і обмінюються лише підсумками за місяць (витрачено, заробили, погашено боргу) та спільними даними про житло: тарифами й показниками лічильників. Якщо задано пароль копії, телефони ще й обмінюються зашифрованими копіями даних одне одного на випадок втрати телефона: відкрити таку копію можна лише паролем власника. Імена на двох телефонах мають бути різні. ${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>
-  <h2>Налаштування застосунку</h2><div class="grid"><label class="f">Поріг «план погашення → план накопичень», ₴<input data-pl="thr" inputmode="decimal" value="${h(pset().thr)}"></label></div><p class="hint">Якщо весь борг (кредитки + розстрочки) більший за цю суму, на вкладці «Рахунки» показується «План погашення», інакше — «План накопичень». Налаштування плану при цьому зберігаються.</p>
-  <h2>Головний екран «Сьогодні»</h2><p class="hint">Що показувати в жовтій панелі під сумою «Можна витратити сьогодні». Налаштування лише для цього телефона.</p>
-  <div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>
-  ${notifHTML()}
-  <h2>Рахунки</h2><p class="hint">Рахунки, картки, валюта, кредитки й розстрочки — на вкладці <a href="#cards">«Рахунки»</a> внизу екрана.</p>
-  <h2>Очікувані доходи</h2><p class="hint">Зарплата, аванс тощо. За ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
-  <h2>Регулярні платежі</h2><p class="hint">Оренда, кредит, підписки, зв’язок. Вони резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>
-  <h2>Категорії</h2><div class="grid"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>
-  <h2>Резервна копія</h2>${(()=>{const lb=LS.get('lastBk'),held=[S.myCopy,...Object.values(S.vaults)].filter(Boolean),dd=x=>fd(ds(new Date(x)));
-   return `<p class="hint">Дані живуть лише на цьому телефоні. Копія зашифрована вашим паролем: без нього файл нічого не покаже. В одному файлі лежать ваші дані і захищена копія даних іншої людини (з останньої синхронізації). При відновленні пароль сам визначить, чиї дані повернути.</p>
+  <p class="hint">Рахунки й записи лишаються на цьому телефоні. Під час синхронізації телефони обмінюються лише підсумками за місяць, житлом і (якщо задано пароль копії) зашифрованими копіями даних одне одного. Імена на двох телефонах мають бути різні. ${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>`,true)+
+  det('s-plan','Доходи й регулярні платежі'+sm(c.incomes.length+' дох. · '+c.rec.length+' плат.'),`<p class="hint" style="margin-top:0">Зарплата, аванс: за ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Доходів немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
+  <p class="hint">Оренда, кредит, підписки, зв’язок: резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Платежів немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>`)+
+  det('s-cats','Категорії'+sm(c.exp.length+' витрат · '+c.inc.length+' доходів'),`<div class="grid" style="margin-top:0"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>`)+
+  det('s-top','Головний екран «Сьогодні»',`<p class="hint" style="margin-top:0">Що показувати в жовтій панелі. Налаштування лише для цього телефона.</p><div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>`)+
+  (AB?det('s-notif','Сповіщення й віджет',notifHTML().replace(/<h2>/g,'<h3 style="margin:10px 0 4px">').replace(/<\/h2>/g,'</h3>')):'')+
+  det('s-backup','Резервна копія'+sm((VK?'пароль ✓':'без пароля')+' · '+(lb?dd(lb):'копії ще не було')),`<p class="hint" style="margin-top:0">Копія зашифрована вашим паролем. В одному файлі ваші дані і захищена копія даних іншої людини. Пароль сам визначить, чиї дані повернути.</p>
    <div class="box"><table><tbody><tr><td>Пароль копії</td><td class="n">${VK?'<span class="pos">встановлено</span>':'<span class="neg">не встановлено</span>'}</td></tr>
    <tr><td>Остання копія у файл</td><td class="n">${lb?dd(lb)+' ('+Math.max(0,diff(ds(new Date(lb)),today()))+' дн. тому)':'ще не було'}</td></tr>
    ${Object.values(S.vaults).map(v=>`<tr><td>Захищена копія «${h(v.name)}» на цьому телефоні</td><td class="n">${dd(v.u)}</td></tr>`).join('')}</tbody></table></div>
    <div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><label class="btn">Відновити з файлу<input type="file" id="bkF" accept=".txt,.json,text/plain,application/json" hidden></label>
    ${held.length?'<button class="btn" data-a="bkHeld">Відновити з копії на цьому телефоні</button>':''}${AB?'':'<button class="btn" data-a="bkCal">Нагадування раз на місяць у календар</button>'}<button class="btn" data-a="bkPw">${VK?'Змінити пароль':'Задати пароль'}</button></div>
-   <p class="hint">«Зберегти копію в хмару» відкриє меню «Поділитися»: виберіть iCloud Drive, Google Диск, «Файли» або «Збережені» в Telegram.</p>`})()}
-  <details style="margin-top:12px"><summary>Інші способи: Excel і незашифрована копія</summary>
-  <div class="btns"><button class="btn" data-a="dlCsv">Завантажити CSV (для Excel)</button><button class="btn" data-a="copyJson">Копіювати незашифровану копію як текст</button></div>
-  <p class="hint">Незашифровану копію може прочитати кожен, хто її отримає.</p>
-  <label class="f" style="margin-top:12px">Відновити зі старого незашифрованого файлу<input type="file" id="impF" accept=".json,application/json,text/plain"></label>
-  <label class="f" style="margin-top:12px">або вставте текст копії<textarea id="imp"></textarea></label><div class="btns"><button class="btn dng" data-a="imp">Відновити (замінить дані на цьому телефоні)</button></div></details>
-  <h2>Про застосунок</h2><div class="list">
+   <details class="dt lite" data-k="s-backup-more"${dOpen('s-backup-more')?' open':''}><summary>Інші способи: Excel і незашифрована копія</summary><div class="dtb">
+   <div class="btns"><button class="btn" data-a="dlCsv">Завантажити CSV (для Excel)</button><button class="btn" data-a="copyJson">Копіювати незашифровану копію як текст</button></div>
+   <p class="hint">Незашифровану копію може прочитати кожен, хто її отримає.</p>
+   <label class="f" style="margin-top:12px">Відновити зі старого незашифрованого файлу<input type="file" id="impF" accept=".json,application/json,text/plain"></label>
+   <label class="f" style="margin-top:12px">або вставте текст копії<textarea id="imp"></textarea></label><div class="btns"><button class="btn dng" data-a="imp">Відновити (замінить дані на цьому телефоні)</button></div></div></details>`)+
+  det('s-app','Налаштування застосунку'+sm('поріг плану '+fmt(+pset().thr||0)),`<div class="grid" style="margin-top:0"><label class="f">Поріг «план погашення → план накопичень», ₴<input data-pl="thr" inputmode="decimal" value="${h(pset().thr)}"></label></div><p class="hint">Якщо весь борг (кредитки + розстрочки) більший за цю суму, на вкладці «Рахунки» показується «План погашення», інакше — «План накопичень».</p>`)+
+  det('s-about','Про застосунок',`<div class="list">
    <a class="it" href="help.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Як користуватися</div><div class="s">Повна інструкція по всіх вкладках</div></div><div class="v">›</div></a>
    <a class="it" href="rules.html" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Наші правила бюджету</div><div class="s">Домовленості сім’ї про гроші</div></div><div class="v">›</div></a>
    <a class="it" href="help.html?os=ios#install" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Встановлення на iPhone</div><div class="s">Як правильно додати на Початковий екран</div></div><div class="v">›</div></a>
    ${AB||isIOS()?'':`<a class="it" href="help.html?os=android#install" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Застосунок для Android</div><div class="s">Віджет на головному екрані і сповіщення</div></div><div class="v">›</div></a>`}
-  </div><p class="hint">${AB?'Застосунок для Android. ':''}Дані зберігаються лише на цьому телефоні.</p>`};
+  </div><p class="hint">${AB?'Застосунок для Android. ':''}Дані зберігаються лише на цьому телефоні. Рахунки й картки — на вкладці «Рахунки».</p>`)};
 
+/* ---------- згортані розділи: застосунок пам'ятає, які ви відкрили ---------- */
+const DOPEN=new Set(LS.get('dopen')||[]),DSHUT=new Set(LS.get('dshut')||[]);
+const dOpen=(k,def)=>DOPEN.has(k)||(def&&!DSHUT.has(k));
+const det=(k,sum,body,def,cls)=>`<details class="dt${cls?' '+cls:''}" data-k="${k}"${dOpen(k,def)?' open':''}><summary>${sum}</summary><div class="dtb">${body}</div></details>`;
+document.addEventListener('toggle',e=>{const el=e.target,k=el&&el.dataset&&el.dataset.k;if(!k)return;
+  if(el.open){DOPEN.add(k);DSHUT.delete(k)}else{DOPEN.delete(k);DSHUT.add(k)}LS.set('dopen',[...DOPEN]);LS.set('dshut',[...DSHUT])},true);
 /* ---------- модальні вікна ---------- */
 function modal(title,body,btns){$('#mdl').innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${h(title)}"><div class="mh"><h3>${h(title)}</h3><button class="x" data-a="close" aria-label="Закрити">×</button></div><form class="mb" id="mf">${body}<div class="btns" id="mbtn"></div></form></div>`;
   for(const b of btns){const e=document.createElement('button');e.type=b.sub?'submit':'button';e.className='btn '+(b.c||'');e.textContent=b.t;if(!b.sub)e.onclick=()=>b.f(e);$('#mbtn').append(e)}
@@ -1155,7 +1185,7 @@ const A={
       if(s&&isMeter(s)&&pr)rd=(s.type==='zone2'?[['день',s.id+'@d'],['ніч',s.id+'@n']]:[['',s.id]]).map(([z,k])=>(z?z+' ':'')+rv(pr.v?.[k])+' → '+rv(v[k])).join(', ')+'; ';
       L.push(`${l.name}: ${rd}${l.desc} = ${fmt(l.sum,2)}`)}
     L.push('','Разом до сплати: '+fmt(H.role==='let'?rent+b.bill:H.role==='rent'?rent+b.ll:b.total,2));copy(L.join('\n'),'Скопійовано')},
-  svcAdd:()=>{$('#svcs').insertAdjacentHTML('beforeend',svcRow({id:uid(),name:'',type:'fixed',tariff:0,unit:''},fv('hR')||'own',[]));rerenderRows()},
+  svcAdd:()=>{const id=uid();$('#svcs').insertAdjacentHTML('beforeend',svcRow({id,name:'',type:'fixed',tariff:0,unit:''},fv('hR')||'own',[],true));rerenderRows(id)},
   svcDel:b=>{b.closest('.svc2').remove();rerenderRows()},
   catSave:()=>{const sp=id=>[...new Set(fv(id).split('\n').map(s=>s.trim()).filter(Boolean))];const e=sp('cExp'),i=sp('cInc');if(!e.length||!i.length)return toast('Потрібна хоча б одна категорія');S.cfg.exp=e;S.cfg.inc=i;saveCfg('cats');render();toast('Категорії збережено')},
   copyJson:()=>copy(JSON.stringify(snap()),'Резервну копію скопійовано'),
@@ -1534,7 +1564,7 @@ render();
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
-  abImport();if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
+  if(dOpen('qmore'))$('#qMore').open=true;abImport();if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
   if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
