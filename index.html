@@ -408,12 +408,23 @@ const insHTML=a=>a.length?`<ul class="ins">${a.map(x=>`<li class="${x.l}">${x.t}
 function txRow(t){const cat=t.t==='x'?accName(t.acc)+' → '+accName(t.to):t.c;
   return `<div class="it" data-a="edit" data-id="${h(t.id)}" data-m="${h(mk(t.d))}"><div class="l"><div class="t">${h(t.n||cat)}</div><div class="s">${t.n?h(cat)+' · ':''}${t.t==='x'?'':h(accName(t.acc))}${MULTI&&t.by?' · '+h(t.by):''}</div></div><div class="v ${t.t==='e'?'neg':t.t==='i'?'pos':''}">${t.t==='e'?'−':t.t==='i'?'+':''}${fmt(t.a,t.a%1?2:0).replace('−','')}</div></div>`}
 
-function renderTop(){const P=plan(),over=P.left<0;
+// Пункти жовтої панелі «Сьогодні»: кожен можна показати або сховати в «Ще» (налаштування цього телефона)
+const TOPI={daily:'Денний ліміт',spent:'Витрачено сьогодні',liquid:'Гроші на рахунках',planned:'Відкладено на платежі',cash:'Готівка',debit:'Дебет (картки)',credit:'Кредит (борг по кредитках)'};
+const TOPD={daily:1,spent:1,liquid:1,planned:1,cash:1,debit:1,credit:0};
+const topOn=k=>{const s=LS.get('topItems')||{};return k in s?!!s[k]:!!TOPD[k]};
+function renderTop(){const P=plan(),over=P.left<0,A=S.cfg.accs,bal=ty=>sum(A.filter(a=>a.type===ty),a=>BAL[a.id]||0);
+  const it=[];
+  if(topOn('spent'))it.push(['Витрачено сьогодні',fmt(P.spentToday)]);
+  if(topOn('liquid'))it.push(['Гроші на рахунках',fmt(P.liquid)]);
+  if(topOn('planned')&&P.planned)it.push(['Відкладено на платежі',fmt(P.planned)]);
+  if(topOn('cash'))it.push(['Готівка',fmt(bal('cash'))]);
+  if(topOn('debit'))it.push(['Дебет',fmt(bal('debit'))]);
+  if(topOn('credit'))it.push(['Кредит',fmt(sum(credits(),a=>debt(a)))]);
   $('#top').innerHTML=`<div class="slab"><div class="k">${over?'Сьогодні перевищено ліміт на':'Можна витратити сьогодні'}</div>
   <div class="big">${fmt(Math.abs(P.left))}</div>
   ${P.daily<0?`<div class="sub">Не вистачає <b>${fmt(-P.daily*P.days)}</b> на заплановані платежі ${P.noInc?'до кінця місяця':'до «'+h(P.nextName)+'»'}.</div>`:''}
-  <div class="sub">Денний ліміт <b>${fmt(Math.max(0,P.daily))}</b> · ${P.noInc?'до кінця місяця':'до «'+h(P.nextName)+'» '+fd(P.next)} (${P.days} дн.)</div>
-  <div class="row"><span>Витрачено сьогодні <b>${fmt(P.spentToday)}</b></span><span>Гроші на рахунках <b>${fmt(P.liquid)}</b></span>${P.planned?`<span>Відкладено на платежі <b>${fmt(P.planned)}</b></span>`:''}</div></div>
+  ${topOn('daily')?`<div class="sub">Денний ліміт <b>${fmt(Math.max(0,P.daily))}</b> · ${P.noInc?'до кінця місяця':'до «'+h(P.nextName)+'» '+fd(P.next)} (${P.days} дн.)</div>`:''}
+  ${it.length?`<div class="row">${it.map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('')}</div>`:''}</div>
   ${P.noInc?'<p class="hint">Щоб ліміт рахувався до зарплати, додайте очікувані доходи у вкладці «Ще».</p>':''}`}
 function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
   document.querySelectorAll('[data-a=qt]').forEach(b=>b.classList.toggle('on',b.dataset.v===qType));
@@ -624,6 +635,8 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   <label class="f">Якщо запис змінили на обох телефонах одночасно, перемагає<select id="meR">${opt([['host','версія цього телефона'],['guest','версія іншого телефона']],ME.role)}</select></label></div>
   <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn pri" data-a="sync">Синхронізувати через Wi-Fi</button></div>
   <p class="hint">Рахунки, картки й записи зберігаються лише на цьому телефоні і нікуди не передаються. Під час синхронізації телефони з’єднуються напряму через вашу Wi-Fi мережу, без серверів, і обмінюються лише підсумками за місяць (витрачено, заробили, погашено боргу) та спільними даними про житло: тарифами й показниками лічильників. Якщо задано пароль копії, телефони ще й обмінюються зашифрованими копіями даних одне одного на випадок втрати телефона: відкрити таку копію можна лише паролем власника. Імена на двох телефонах мають бути різні. ${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>
+  <h2>Головний екран «Сьогодні»</h2><p class="hint">Що показувати в жовтій панелі під сумою «Можна витратити сьогодні». Налаштування лише для цього телефона.</p>
+  <div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>
   ${notifHTML()}
   <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v">${a.type==='credit'?'борг '+fmt(debt(a)):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div><div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button></div>
   <h2>Очікувані доходи</h2><p class="hint">Зарплата, аванс тощо. За ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
@@ -846,6 +859,7 @@ function status(){$('#st').textContent=ME.last?'Синхр. '+fd(ds(new Date(ME.
 function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';return ['Дата;Тип;Сума;Категорія;Рахунок;Куди;Коментар;Хто',...allTx().sort((a,b)=>a.d<b.d?-1:1).map(t=>[t.d,{e:'Витрата',i:'Дохід',x:'Переказ'}[t.t],String(t.a).replace('.',','),t.c||'',accName(t.acc),t.to?accName(t.to):'',t.n||'',t.by||''].map(q).join(';'))].join('\n')}
 function dl(name,text,type){if(AB){AB.shareFile(name,type,text);return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 document.addEventListener('change',e=>{if(e.target.matches('.svc2 [data-f=type]'))rerenderRows()});
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.ti;if(!k)return;const s=LS.get('topItems')||{};s[k]=e.target.checked;LS.set('topItems',s);toast(e.target.checked?'Показується на «Сьогодні»':'Сховано з «Сьогодні»')});
 document.addEventListener('change',e=>{if(e.target.id!=='bkF'||!e.target.files[0])return;const f=e.target.files[0];e.target.value='';
   f.text().then(t=>{let d;try{d=JSON.parse(t)}catch(x){return toast('Це не схоже на резервну копію')}
     if(d&&d.type==='moi-biudzhet-backup'&&Array.isArray(d.vaults))return restoreModal(d.vaults,'Файл копії від '+fd(ds(new Date(d.u)))+' '+new Date(d.u).getFullYear()+'.');
