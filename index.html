@@ -313,7 +313,10 @@ const homes=()=>S.cfg.homes;
 const home=id=>homes().find(x=>x.id===id);
 const homeRecs=hid=>S.meters.filter(r=>r.h===hid).sort((a,b)=>a.m<b.m?-1:1);
 const homeRec=(hid,m)=>S.meters.find(r=>r.h===hid&&r.m===m);
-const prevReading=(hid,m)=>homeRecs(hid).filter(r=>r.m<m).pop();
+// попередні показники: останній збережений місяць, а якщо його немає — точка відліку житла (H.base)
+const prevReading=(hid,m)=>{const r=homeRecs(hid).filter(x=>x.m<m).pop();if(r)return r;const H=home(hid),b=H&&H.base;
+  return b&&b.v&&Object.keys(b.v).length&&(!b.m||b.m<m)?{m:b.m||'',v:b.v,base:true}:undefined};
+const offMonth=(s,m)=>!!m&&Array.isArray(s.mon)&&s.mon.length>0&&s.mon.length<12&&!s.mon.includes(+String(m).slice(5,7));
 const nf=x=>(+(+x).toFixed(3)).toLocaleString('uk-UA',{maximumFractionDigits:3});
 const r2=x=>Math.round(x*100)/100;
 // ціна рядка за спожиту кількість q={q,d,n}
@@ -333,29 +336,29 @@ function lineDesc(s,H,q){const t=nf(+s.tariff||0),t2=nf(+s.tariff2||0),u=s.unit?
   if(s.type==='from'){const ns=(s.src||[]).map(id=>H.svc.find(x=>x.id===id)?.name).filter(Boolean).join(' + ');return `${nf(q.q)}${u}${ns?' ('+ns+')':''} × ${t} ₴`}
   return `${nf(q.q)}${u} × ${t} ₴`}
 // рядки рахунку з готовим споживанням лічильників Q[id]={q,d,n}
-function calcLines(H,Q,first){const lines=[];
-  for(const s of H.svc){let q=null;
+function calcLines(H,Q,first,m){const lines=[];
+  for(const s of H.svc){let q=null;const off=offMonth(s,m);
     if(isMeter(s))q=Q[s.id]||null;
     else if(s.type==='from'){const src=(s.src||[]).filter(id=>H.svc.some(x=>x.id===id&&isMeter(x)));q=src.length&&src.every(id=>Q[id])?{q:sum(src,id=>Q[id].q)}:null}
-    const sm=r2(price(s,H,q));
+    const sm=off?0:r2(price(s,H,q));
     lines.push({id:s.id,name:s.name,type:s.type,unit:s.unit||'',tariff:+s.tariff||0,tariff2:+s.tariff2||0,lim:+s.lim||0,w:s.w||'me',
-      q:q?q.q:null,qd:q?.d,qn:q?.n,sum:sm,desc:lineDesc(s,H,q)})}
+      q:q?q.q:null,qd:q?.d,qn:q?.n,sum:sm,off,desc:off?'не нараховується в цьому місяці':lineDesc(s,H,q)})}
   return billOf(lines,first)}
 function billOf(lines,first){const by=w=>r2(sum(lines.filter(l=>(l.w||'me')===w),l=>l.sum));
   return{lines,total:r2(sum(lines,l=>l.sum)),first,ll:by('ll'),bill:by('bill'),me:by('me'),none:by('none')}}
-function utilBill(H,vals,prev){const Q={};
+function utilBill(H,vals,prev,m){const Q={};
   const dq=k=>{const a=vals[k],b=prev&&prev[k];return a!=null&&a!==''&&b!=null&&b!==''?Math.max(0,num(a)-num(b)):null};
   for(const s of H.svc)if(isMeter(s)){if(s.type==='zone2'){const d=dq(s.id+'@d'),n=dq(s.id+'@n');Q[s.id]=d==null||n==null?null:{q:d+n,d,n}}else{const q=dq(s.id);Q[s.id]=q==null?null:{q}}}
-  return calcLines(H,Q,!prev)}
+  return calcLines(H,Q,!prev,m)}
 // історія споживання лічильника: {місяць:{q,d,n}}
 function consumption(hid,id){const o={};for(const x of homeRecs(hid)){const l=(x.lines||[]).find(l=>l.id===id);if(l&&l.q!=null&&l.type!=='fixed'&&l.type!=='area'&&l.type!=='person')o[x.m]={q:l.q,d:l.qd||0,n:l.qn||0}}return o}
 function utilForecast(H,m){const Q={};let ok=false;
   for(const s of H.svc)if(isMeter(s)){const c=consumption(H.id,s.id);let q=c[addM(m,-12)];
     if(!q){const ks=Object.keys(c).sort().slice(-3);if(ks.length)q={q:sum(ks,k=>c[k].q)/ks.length,d:sum(ks,k=>c[k].d)/ks.length,n:sum(ks,k=>c[k].n)/ks.length}}
     if(q){Q[s.id]=q;ok=true}}
-  return ok?calcLines(H,Q).total:null}
+  return ok?calcLines(H,Q,false,m).total:null}
 // що за місяць по житлу: заплатити хазяїну, виставити квартирантам, заплатити постачальникам
-function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):calcLines(H,{}),rent=H.role==='own'?0:(rec&&rec.rent!=null?+rec.rent:+H.rent||0);
+function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):calcLines(H,{},false,m),rent=H.role==='own'?0:(rec&&rec.rent!=null?+rec.rent:+H.rent||0);
   return{rec,b,rent,est:!rec,
     ll:H.role==='rent'?r2(rent+b.ll):0,
     ten:H.role==='let'?r2(rent+b.bill):0,
@@ -439,7 +442,7 @@ V.today=()=>{const P=plan(),td=P.td,m=P.m,c=S.cfg,tx=txOf(m).filter(t=>t.d===td)
   return `${ftCard()}${bkDue()?`<div class="box" style="border-left:4px solid var(--yel)"><b>Час зберегти резервну копію</b><p class="hint" style="margin:4px 0 0">Минуло понад місяць. Копія зашифрована вашим паролем і замінить попередню в хмарі.</p><div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><button class="btn" data-a="bkLater">Пізніше</button></div></div>`:''}<h2>Сьогодні</h2>${tx.length?`<div class="list">${tx.map(txRow).join('')}</div>`:'<p class="empty">Сьогодні ще нічого не записано.</p>'}
   ${up.length?`<h2>Найближчі платежі й доходи</h2><div class="list">${up.map(u=>`<div class="it" style="cursor:default"><div class="l"><div class="t">${h(u.x.name)}</div><div class="s">${fd(u.d)}${u.d<td?' · прострочено':''} · ${h(accName(u.x.acc))}</div></div><div class="v ${u.k==='inc'||u.k==='hinc'?'pos':''}">${fmt(+u.x.amount)}</div>${u.k[0]==='h'?`<button class="btn sm" data-a="goHome" data-id="${h(u.x.id)}">Відкрити</button>`:`<button class="btn sm" data-a="mark" data-k="${u.k}" data-id="${h(u.x.id)}">${u.k==='inc'?'Отримано':'Сплачено'}</button>`}</div>`).join('')}</div>`:''}
   ${ins.length?`<h2>Підказки</h2>${insHTML(ins)}`:''}
-  <h2>Рахунки</h2><div class="list">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='credit'?(debt(a)?'борг '+fmt(debt(a)):'боргу немає'):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div>`};
+  <h2>Рахунки</h2>${dcHTML()}<div class="list" style="margin-top:12px">${c.accs.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='credit'?(debt(a)?'борг '+fmt(debt(a)):'боргу немає'):fmt(BAL[a.id]||0)}</div></div>`).join('')}</div>`};
 
 V.history=()=>{const c=S.cfg,months=Object.keys(S.months).filter(k=>S.months[k].length).sort().reverse();
   const sel=(id,v,opts)=>`<select id="${id}">${opts.map(([k,l])=>`<option value="${h(k)}"${k===v?' selected':''}>${h(l)}</option>`).join('')}</select>`;
@@ -483,9 +486,15 @@ V.analysis=()=>{const td=today();am=am||mk(td);const m=am,pm=addM(m,-1),tx=txOf(
   <h2>Останні 6 місяців</h2><div class="scroll"><table><thead><tr><th>Місяць</th><th class="n">Доходи</th><th class="n">Витрати</th><th class="n">Різниця</th></tr></thead><tbody>${six.map(r=>`<tr><td>${mName(r.x)}</td><td class="n">${fmt(r.i)}</td><td class="n">${fmt(r.e)}</td><td class="n ${r.i-r.e<0?'neg':'pos'}">${fmt(r.i-r.e)}</td></tr>`).join('')}</tbody></table></div>
   <h2>Підказки</h2>${insHTML(insights())}`};
 
+// Великі підсумки: Дебет (готівка і дебетові картки), Кредит (борг по кредитках), різниця
+function dcHTML(){const A=S.cfg.accs,deb=sum(A.filter(a=>a.type==='cash'||a.type==='debit'),a=>BAL[a.id]||0),
+  sav=sum(A.filter(a=>a.type==='save'),a=>BAL[a.id]||0),cc=credits(),cr=sum(cc,a=>debt(a)),lim=sum(cc,a=>Math.max(0,(+a.limit||0)-debt(a)));
+  return `<div class="box kpis"><div class="kpi"><div class="c">Дебет</div><div class="n ${deb<0?'neg':'pos'}">${fmt(deb)}</div><div class="c">готівка і картки${sav?' · накопичення '+fmt(sav):''}</div></div>
+  <div class="kpi"><div class="c">Кредит</div><div class="n ${cr?'neg':''}">${fmt(cr)}</div><div class="c">${cc.length?(cr?'борг по кредитках':'боргу немає'):'кредиток немає'}${lim?' · доступно '+fmt(lim):''}</div></div>
+  <div class="kpi"><div class="c">Різниця</div><div class="n ${deb+sav-cr<0?'neg':''}">${fmt(deb+sav-cr)}</div><div class="c">дебет${sav?' + накопичення':''} − кредит</div></div></div>`}
 V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
-  if(!cc.length)return `<h2>Кредитки</h2><p class="empty">Кредитних карток немає.</p><button class="btn pri" data-a="accNew" data-v="credit">Додати кредитку</button>`;
-  return `<h2>Кредитки</h2>`+cc.map(a=>{const d=debt(a),it=interest(a),r=(+a.rate||0)/100,dl=a.payBy?diff(td,a.payBy):null,use=a.limit?d/a.limit:0;
+  if(!cc.length)return `${dcHTML()}<h2>Кредитки</h2><p class="empty">Кредитних карток немає.</p><button class="btn pri" data-a="accNew" data-v="credit">Додати кредитку</button>`;
+  return dcHTML()+`<h2>Кредитки</h2>`+cc.map(a=>{const d=debt(a),it=interest(a),r=(+a.rate||0)/100,dl=a.payBy?diff(td,a.payBy):null,use=a.limit?d/a.limit:0;
     const minP=Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0));
     const po=d?payoff(d,r,x=>Math.max(x*(+a.minPct||5)/100,Math.min(x,+a.minAbs||0))):null;
     const paidInt=sum(allTx().filter(t=>t.t==='e'&&t.acc===a.id&&t.c==='Відсотки і комісії'&&t.d.startsWith(yr)),t=>t.a);
@@ -519,8 +528,11 @@ V.utilities=()=>{const td=today();um=um||mk(td);const m=um,hs=homes();
     </tbody></table>${T.some(o=>o.s.est&&o.x.svc.some(isMeter))?'<p class="hint">Де ще не введено показники, у сумах лише оренда і фіксовані платежі.</p>':''}</div>`;
   const chips=`<div class="chips">${hs.map(x=>`<button class="chip${x.id===H.id?' on':''}" data-a="hSel" data-id="${h(x.id)}">${h(x.name)}</button>`).join('')}<button class="chip tp" data-a="hNew">+ Додати житло</button></div>`;
   const ms=H.svc.filter(isMeter);
-  const prevTxt=k=>pr&&pr.v&&pr.v[k]!=null&&pr.v[k]!==''?'Попередні: '+h(nf(pr.v[k]))+' ('+mName(pr.m)+')':'Попередніх немає';
-  const inp=(k,label,ph)=>`<div class="rd"><label for="mv_${h(k)}"><b>${label}</b><br><span class="hint">${prevTxt(k)}</span></label><input id="mv_${h(k)}" data-a="mv" data-id="${h(k)}" inputmode="decimal" value="${h(vals[k]??'')}" placeholder="${h(ph||'')}"></div>`;
+  // якщо раніше збережених місяців немає, показуємо поле «точка відліку» (показники на початок, можна 0)
+  const noPrev=!pr||pr.base,bv=(H.base&&H.base.v)||{};
+  const prevTxt=k=>noPrev?'Поточні показники':pr&&pr.v&&pr.v[k]!=null&&pr.v[k]!==''?'Попередні: '+h(nf(pr.v[k]))+' ('+mName(pr.m)+')':'Попередніх немає';
+  const inp=(k,label,ph)=>`<div class="rd"><label for="mv_${h(k)}"><b>${label}</b><br><span class="hint">${prevTxt(k)}</span></label><input id="mv_${h(k)}" data-a="mv" data-id="${h(k)}" inputmode="decimal" value="${h(vals[k]??'')}" placeholder="${h(ph||'')}"></div>`+
+    (noPrev?`<div class="rd" style="border-bottom-style:dashed"><label for="mv0_${h(k)}"><span class="hint">Точка відліку: показники на початок обліку (можна 0)</span></label><input id="mv0_${h(k)}" data-a="mv0" data-id="${h(k)}" inputmode="decimal" value="${h(bv[k]??'')}" placeholder="0"></div>`:'');
   const readings=ms.map(s=>s.type==='zone2'?inp(s.id+'@d',h(s.name)+' — день',s.unit)+inp(s.id+'@n',h(s.name)+' — ніч',s.unit):inp(s.id,h(s.name),s.unit)).join('');
   const btn=(a,t,c)=>`<button class="btn ${c||''}" data-a="${a}">${t}</button>`;
   const done=(t,k)=>`<span class="hint" style="align-self:center;margin:0">✓ ${t}</span><button class="btn sm" data-a="hUn" data-k="${k}">Зняти позначку</button>`;
@@ -538,15 +550,19 @@ V.utilities=()=>{const td=today();um=um||mk(td);const m=um,hs=homes();
   <div id="bill"></div><div class="btns">${acts.join('')}</div></div>
   ${fc!=null?`<h2>Прогноз комуналки на ${mName(addM(mk(td),1))}: ~${fmt(fc)}</h2><p class="hint">За споживанням того ж місяця минулого року (якщо є дані), інакше за середнім за останні 3 місяці, за поточними тарифами.</p>`:''}
   <h2>Історія: ${h(H.name)}</h2>${hist.length?`<div class="scroll"><table><thead><tr><th>Місяць</th><th class="n">Комуналка</th>${H.role!=='own'?`<th class="n">${H.role==='let'?'Квартирантам':'Хазяїну'}</th>`:''}<th></th></tr></thead><tbody>${hist.map(r=>{const x=homeMonth(H,r.m),pd=H.role==='let'?x.got:H.role==='rent'?x.paidLL:x.paidProv;return `<tr><td>${mName(r.m)}</td><td class="n">${fmt(r.total||0,2)}</td>${H.role!=='own'?`<td class="n">${fmt(H.role==='let'?x.ten:x.ll,2)}</td>`:''}<td>${pd?'✓':''}</td></tr>`}).join('')}</tbody></table></div><p class="hint">Кожен місяць зберігає тарифи й оренду, за якими був порахований.</p>`:'<p class="empty">Ще немає збережених місяців.</p>'}`};
-function readVals(){const v={};document.querySelectorAll('[data-a=mv]').forEach(i=>{if(i.value.trim()!=='')v[i.dataset.id]=num(i.value)});return v}
+function readVals(sel){const v={};document.querySelectorAll(`[data-a=${sel||'mv'}]`).forEach(i=>{if(i.value.trim()!=='')v[i.dataset.id]=num(i.value)});return v}
+// попередні показники для поточного місяця: збережений місяць, або точка відліку з екрана, або збережена точка відліку
+function prevVals(H){const r=homeRecs(H.id).filter(x=>x.m<um).pop();if(r)return r.v;
+  if(document.querySelector('[data-a=mv0]')){const b=readVals('mv0');return Object.keys(b).length?b:null}
+  return prevReading(H.id,um)?.v||null}
 function drawBill(){const el=$('#bill');if(!el)return;const H=home(uh);if(!H)return;
-  const b=utilBill(H,readVals(),prevReading(H.id,um)?.v),rent=H.role==='own'?0:+H.rent||0;
+  const b=utilBill(H,readVals(),prevVals(H),um),rent=H.role==='own'?0:+H.rent||0;
   const tag=l=>H.role==='own'?'':`<span class="tag">${WT[l.w]||''}</span>`,row=(n,v)=>`<tr><td>${n}</td><td class="n">${v}</td></tr>`;
   let tot='';
   if(H.role==='own')tot=row('<b>Разом</b>',`<b>${fmt(b.total,2)}</b>`);
   if(H.role==='rent')tot=(rent?row('Оренда',fmt(rent,2)):'')+row('<b>Хазяїну разом</b>',`<b>${fmt(rent+b.ll,2)}</b>`)+(b.me?row('Постачальникам самі',fmt(b.me,2)):'');
   if(H.role==='let')tot=(rent?row('Оренда',fmt(rent,2)):'')+row('<b>Виставити квартирантам</b>',`<b class="pos">${fmt(rent+b.bill,2)}</b>`)+(b.bill+b.me?row('Ми платимо постачальникам',fmt(b.bill+b.me,2)):'')+(b.none?row('Квартиранти платять напряму',fmt(b.none,2)):'');
-  el.innerHTML=`<table style="margin-top:12px"><tbody>${b.lines.map(l=>`<tr><td>${h(l.name)}${tag(l)}<div class="hint" style="margin:0">${h(l.desc)}</div></td><td class="n">${fmt(l.sum,2)}</td></tr>`).join('')}${tot}</tbody></table>${b.first&&H.svc.some(isMeter)?'<p class="hint">Це перші показники: вони стануть точкою відліку, а споживання порахується з наступного місяця.</p>':''}`}
+  el.innerHTML=`<table style="margin-top:12px"><tbody>${b.lines.map(l=>`<tr><td>${h(l.name)}${tag(l)}<div class="hint" style="margin:0">${h(l.desc)}</div></td><td class="n">${fmt(l.sum,2)}</td></tr>`).join('')}${tot}</tbody></table>${b.first&&H.svc.some(isMeter)?'<p class="hint">Щоб порахувати споживання вже цього місяця, заповніть «Точку відліку» (показники на початок, можна 0). Інакше ці показники стануть точкою відліку для наступного місяця.</p>':''}`}
 const tLabel={fixed:'Сума на місяць, ₴',area:'Тариф за м², ₴',person:'Тариф за людину, ₴',zone2:'Тариф день, ₴',tier:'Тариф до порогу, ₴'};
 function svcRow(s,role,ms){const w=WH[role].some(x=>x[0]===s.w)?s.w:WH[role][0][0];
   return `<div class="svc2" data-sid="${h(s.id)}"><div class="grid">
@@ -558,10 +574,12 @@ function svcRow(s,role,ms){const w=WH[role].some(x=>x[0]===s.w)?s.w:WH[role][0][
   ${['meter','tier','zone2','from'].includes(s.type)?`<label class="f">Одиниця<input data-f="unit" value="${h(s.unit||'')}" placeholder="кВт·год, м³"></label>`:''}
   ${role!=='own'?`<label class="f">Хто платить<select data-f="w">${opt(WH[role],w)}</select></label>`:''}</div>
   ${s.type==='from'?`<div class="src"><span class="hint" style="margin:0">Сума спожитого за лічильниками:</span>${ms.filter(x=>x.id!==s.id).map(x=>`<label class="ck"><input type="checkbox" data-src="${h(x.id)}"${(s.src||[]).includes(x.id)?' checked':''}> ${h(x.name||'без назви')}</label>`).join('')||'<span class="hint" style="margin:0">спершу додайте лічильники</span>'}</div>`:''}
+  <div class="src"><span class="hint" style="margin:0">Нараховується в місяцях:</span>${MG.map((n,i)=>`<label class="ck"><input type="checkbox" data-mon="${i+1}"${!Array.isArray(s.mon)||!s.mon.length||s.mon.includes(i+1)?' checked':''}> ${n}</label>`).join('')}</div>
   <div class="btns"><button type="button" class="btn sm dng" data-a="svcDel">Видалити рядок</button></div></div>`}
 function readRow(r){const g=f=>r.querySelector(`[data-f=${f}]`);
   return{id:r.dataset.sid,name:g('name').value.trim(),type:g('type').value,tariff:num(g('tariff').value),tariff2:g('tariff2')?num(g('tariff2').value):0,lim:g('lim')?num(g('lim').value):0,
-    unit:g('unit')?g('unit').value.trim():'',w:g('w')?g('w').value:'',src:[...r.querySelectorAll('[data-src]')].filter(i=>i.checked).map(i=>i.dataset.src)}}
+    unit:g('unit')?g('unit').value.trim():'',w:g('w')?g('w').value:'',src:[...r.querySelectorAll('[data-src]')].filter(i=>i.checked).map(i=>i.dataset.src),
+    mon:(m=>m.length===12?[]:m)([...r.querySelectorAll('[data-mon]')].filter(i=>i.checked).map(i=>+i.dataset.mon))}}
 function rerenderRows(){const el=$('#svcs');if(!el)return;const role=fv('hR')||'own',rows=[...el.querySelectorAll('.svc2')].map(readRow),ms=rows.filter(isMeter);
   el.innerHTML=rows.map(s=>svcRow(s,role,ms)).join('')}
 function homeModal(H0){const isNew=!H0;
@@ -574,7 +592,7 @@ function homeModal(H0){const isNew=!H0;
   <label class="f"><span id="hAccL">Рахунок для оплат</span><select id="hAcc"><option value="">—</option>${accOpts(H.acc)}</select></label>
   <div class="grid" style="margin:0"><label class="f">Площа, м²<input id="hArea" inputmode="decimal" value="${h(H.area)}"></label><label class="f">Людей<input id="hPpl" inputmode="numeric" value="${h(H.people)}"></label><label class="f">Нагадати про показники з числа<input id="hRem" inputmode="numeric" value="${h(H.remind)}"></label></div>
   <h3 style="margin:8px 0 0">Тарифи і послуги</h3>
-  <p class="hint" style="margin:0">Перевірте тарифи за своїми квитанціями. «Фіксована сума» підходить для інтернету, вивозу сміття, домофону. «Від інших лічильників» підходить, наприклад, для водовідведення (холодна + гаряча вода).</p>
+  <p class="hint" style="margin:0">Перевірте тарифи за своїми квитанціями. «Фіксована сума» підходить для інтернету, вивозу сміття, домофону. «Від інших лічильників» підходить, наприклад, для водовідведення (холодна + гаряча вода). Для сезонних послуг, як-от опалення, зніміть галочки з місяців, коли вони не нараховуються.</p>
   <div id="svcs">${H.svc.map(s=>svcRow(s,H.role,H.svc.filter(isMeter))).join('')}</div>
   <div class="btns" style="margin:0"><button type="button" class="btn" data-a="svcAdd">Додати рядок</button></div>
   <p class="hint" style="margin:0">Житло й тарифи спільні: після синхронізації вони будуть на обох телефонах. Рахунок для оплат у кожного свій. Якщо місяць уже збережено, після зміни тарифів натисніть «Оновити розрахунок».</p>`,
@@ -585,7 +603,8 @@ function homeModal(H0){const isNew=!H0;
    ...(isNew?[]:[{t:'Видалити житло',c:'dng',f:e=>confirmBtn(e,()=>{S.cfg.homes=homes().filter(x=>x.id!==H.id);S.dead['homes:'+H.id]=Date.now();uh='';saveCfg();close();render()})}])]);
   const sync=()=>{const r=fv('hR');$('#hRentW').hidden=r==='own';$('#hAccL').textContent=r==='let'?'Рахунок для надходжень і оплат':'Рахунок для оплат'};
   $('#hR').onchange=()=>{sync();rerenderRows()};sync()}
-function saveRec(H){const v=readVals(),b=utilBill(H,v,prevReading(H.id,um)?.v),ex=homeRec(H.id,um);
+function saveRec(H){const v=readVals(),pv=prevVals(H),b=utilBill(H,v,pv,um),ex=homeRec(H.id,um);
+  if(document.querySelector('[data-a=mv0]')){const bv=readVals('mv0');H.base=Object.keys(bv).length?{m:addM(um,-1),v:bv}:null;H.u=Date.now();saveCfg()}
   const r={...(ex||{}),u:Date.now(),h:H.id,m:um,v,lines:b.lines,total:b.total,rent:H.role==='own'?0:+H.rent||0};
   S.meters=[...S.meters.filter(x=>!(x.h===H.id&&x.m===um)),r];saveMeters();return r}
 const payAcc=H=>acc(H.acc)?H.acc:(S.cfg.accs.find(a=>a.type==='debit')||S.cfg.accs.find(a=>a.type!=='credit')||S.cfg.accs[0])?.id;
@@ -721,7 +740,7 @@ const A={
     if(hm.prov)addTx({id:uid(),t:'e',a:hm.prov,c:'Комуналка',acc:payAcc(H),d:today(),n:'Комуналка: '+H.name+' за '+mName(um),k:'home',rid:H.id+'|'+um+'|prov'},true);
     r.paidProv=true;r.u=Date.now();saveMeters();render();toast('Записано витрату: '+fmt(hm.prov,2))},
   hUn:b=>{const r=homeRec(uh,um);if(!r)return;r[b.dataset.k]=false;r.u=Date.now();saveMeters();render();toast('Позначку знято. Запис у витратах чи доходах лишився: за потреби видаліть його в «Історії».')},
-  hCopy:()=>{const H=home(uh);if(!H)return;const pr=prevReading(H.id,um),v=readVals(),b=utilBill(H,v,pr?.v),rent=H.role==='own'?0:+H.rent||0;
+  hCopy:()=>{const H=home(uh);if(!H)return;const pr0=prevVals(H),pr=pr0?{v:pr0}:null,v=readVals(),b=utilBill(H,v,pr0,um),rent=H.role==='own'?0:+H.rent||0;
     const inc=l=>H.role==='let'?l.w==='bill':H.role==='rent'?l.w==='ll':true,L=[(H.role==='let'?'Рахунок за ':'Розрахунок за ')+mName(um)+': '+H.name,''];
     if(rent)L.push('Оренда: '+fmt(rent,2));
     for(const l of b.lines.filter(inc)){const s=H.svc.find(x=>x.id===l.id);let rd='';
@@ -753,7 +772,7 @@ $('#mdl').addEventListener('click',e=>{if(e.target.id==='mdl')close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#mdl').hidden)close()});
 $('#qAmt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(qCat||qType==='x')){e.preventDefault();quickAdd(qCat)}});
 document.addEventListener('input',e=>{const t=e.target;
-  if(t.dataset.a==='mv')drawBill();
+  if(t.dataset.a==='mv'||t.dataset.a==='mv0')drawBill();
   if(t.dataset.a==='payCalc'){const a=acc(t.dataset.id),p=num(t.value),el=$('#pc_'+CSS.escape(a.id));if(!p){el.textContent='Порахую, за скільки місяців закриєте борг і скільки переплатите.';return}
     const r=payoff(debt(a),(+a.rate||0)/100,p);el.textContent=r?`Закриєте за ${r.m} міс., переплата за відсотками ~${fmt(r.tot)}.`:'Цього не вистачить навіть на відсотки: борг зростатиме.'}
   if(['hq','hm','ht','hc','ha','hw'].includes(t.id)){hf={q:fv('hq'),m:fv('hm'),t:fv('ht'),c:fv('hc'),a:fv('ha'),w:fv('hw')};$('#hl').innerHTML=histList()}});
