@@ -157,7 +157,7 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
     <div class="chips" id="qCats"></div>
     <div class="grid">
       <label class="f">Рахунок<select id="qAcc"></select></label>
-      <label class="f" id="qToW" hidden>Куди<select id="qTo"></select></label>
+      <label class="f" id="qToW" hidden><span style="display:flex;justify-content:space-between;align-items:center">Куди<button type="button" class="btn sm" data-a="qSwap" title="Поміняти «Рахунок» і «Куди» місцями" style="min-height:28px;padding:0 10px">⇄ поміняти</button></span><select id="qTo"></select></label>
       <label class="f" id="qFaW" hidden><span id="qFaL">Сума у валюті</span><input id="qFa" inputmode="decimal" autocomplete="off"></label>
       <label class="f" id="qFrW" hidden>Курс, ₴<input id="qFr" inputmode="decimal" autocomplete="off"></label>
       <label class="f">Дата<input id="qDate" type="date"></label>
@@ -856,10 +856,14 @@ function dcHTML(){const A=S.cfg.accs,deb=sum(A.filter(a=>a.type==='cash'||a.type
   <div class="kpi"><div class="c">Кредит</div><div class="n ${cr?'neg':''}">${fmt(cr)}</div><div class="c">${cr?(lr?'кредитки '+fmt(cr-lr)+' · розстрочки '+fmt(lr):'борг по кредитках'):(cc.length?'боргу немає':'кредиток немає')}${lim?' · доступно '+fmt(lim):''}</div></div>
   <div class="kpi"><div class="c">Різниця</div><div class="n ${deb+sav-cr<0?'neg':''}">${fmt(deb+sav-cr)}</div><div class="c">дебет${sav?' + накопичення':''} − кредит</div></div></div>
   ${(()=>{const L=A.filter(a=>a.type==='credit'||a.type==='debit').map(canWithdraw).filter(x=>x!=null);return L.length?`<p class="hint" style="margin:6px 2px 0">Реально можна зняти з карток (з урахуванням комісій): <b>${fmt(sum(L))}</b></p>`:''})()}`}
+// Порядок рахунків: так вони стоять у списках і у виборі рахунку
+function orderModal(){const draw=()=>{const A=S.cfg.accs;$('#ordL').innerHTML=A.map((a,i)=>`<div class="it" style="cursor:default"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}</div></div>
+    <button type="button" class="btn sm" data-a="accMv" data-i="${i}" data-d="-1" aria-label="Вище"${i?'':' disabled'}>↑</button><button type="button" class="btn sm" data-a="accMv" data-i="${i}" data-d="1" aria-label="Нижче"${i<A.length-1?'':' disabled'}>↓</button></div>`).join('')};
+  modal('Порядок рахунків','<p class="hint" style="margin:0">Стрілками змініть порядок. Так рахунки стоятимуть у списку і у виборі «Рахунок» при записі.</p><div class="list" id="ordL"></div>',[{t:'Готово',c:'pri',f:()=>{close();render()}}]);draw();window.__ordDraw=draw}
 // Усі рахунки, крім кредиток (кредитки нижче окремими картками з подробицями)
 function accsHTML(){const L=S.cfg.accs.filter(a=>a.type!=='credit');
   return `<h2>Рахунки</h2><div class="list">${L.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}${cwTxt(a)}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='fx'?nf(r2(BAL[a.id]||0))+' '+(CUR[a.cur]||''):fmt(BAL[a.id]||0)}</div></div>${a.type==='fx'?`<div class="hint" style="margin:-6px 0 6px">${fxAccTxt(a)}</div>`:''}`).join('')||'<p class="empty">Немає рахунків.</p>'}</div>
-  <div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button><button class="btn" data-a="accNew" data-v="credit">Додати кредитку</button><button class="btn" data-a="accNew" data-v="fx">Валютний рахунок</button></div>
+  <div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button><button class="btn" data-a="accNew" data-v="credit">Додати кредитку</button><button class="btn" data-a="accNew" data-v="fx">Валютний рахунок</button>${S.cfg.accs.length>1?'<button class="btn" data-a="accOrder">Порядок рахунків</button>':''}</div>
   ${S.cfg.accs.some(a=>a.type==='fx')?'<div class="btns" style="margin-top:6px"><button class="btn" data-a="fxTrade" data-v="buy">Купити валюту</button><button class="btn" data-a="fxTrade" data-v="sell">Продати валюту</button></div>':''}`}
 V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
   if(!cc.length)return `${dcHTML()}${accsHTML()}${ccTotalsHTML()}${planHTML()}${loansHTML()}`;
@@ -1031,7 +1035,7 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
   <label class="f">Сума, ₴<input id="eA" inputmode="decimal" value="${h(t.a??'')}"></label>
   <label class="f" id="eCw">Категорія<select id="eC">${catOpts(t.t)}</select></label>
   <label class="f">${t.t==='x'?'Звідки':'Рахунок'}<select id="eAc">${accOpts(t.acc)}</select></label>
-  <label class="f" id="eTw">Куди<select id="eTo">${accOpts(t.to)}</select></label>
+  <label class="f" id="eTw"><span style="display:flex;justify-content:space-between;align-items:center">Куди<button type="button" class="btn sm" data-a="eSwap" title="Поміняти «Звідки» і «Куди» місцями" style="min-height:28px;padding:0 10px">⇄ поміняти</button></span><select id="eTo">${accOpts(t.to)}</select></label>
   <label class="f" id="eFaW" hidden><span id="eFaL">Сума у валюті</span><input id="eFa" inputmode="decimal" value="${h(t.fa||'')}"></label>
   <label class="f" id="eFrW" hidden>Курс, ₴<input id="eFr" inputmode="decimal" value="${h(t.fa?r2(t.a/t.fa):'')}"></label>
   <label class="f">Дата<input id="eD" type="date" value="${h(t.d)}"></label>
@@ -1158,6 +1162,10 @@ const A={
   bkSave:()=>backupNow(),
   bkLater:()=>bkLater(),
   recon:b=>recModal(acc(b.dataset.id)),
+  accOrder:()=>orderModal(),
+  accMv:b=>{const i=+b.dataset.i,j=i+(+b.dataset.d),A=S.cfg.accs.slice();if(j<0||j>=A.length)return;[A[i],A[j]]=[A[j],A[i]];S.cfg.accs=A;saveCfg();if(window.__ordDraw)window.__ordDraw()},
+  qSwap:()=>{const a=$('#qAcc'),b=$('#qTo'),x=a.value;a.value=b.value;b.value=x;a.dispatchEvent(new Event('change',{bubbles:true}));b.dispatchEvent(new Event('change',{bubbles:true}))},
+  eSwap:()=>{const a=$('#eAc'),b=$('#eTo'),x=a.value;a.value=b.value;b.value=x;a.dispatchEvent(new Event('change',{bubbles:true}));b.dispatchEvent(new Event('change',{bubbles:true}))},
   fxTrade:b=>{const sell=b.dataset.v==='sell',fx=S.cfg.accs.filter(a=>a.type==='fx'),fa=sell?(fx.find(a=>(BAL[a.id]||0)>0)||fx[0]):fx[0];
     if(!fa){toast('Спершу створіть валютний рахунок, наприклад «Готівка $»');return accModal(null,'fx')}
     const uah=S.cfg.accs.find(a=>a.type==='debit')||S.cfg.accs.find(a=>a.type!=='credit'&&a.type!=='fx');
