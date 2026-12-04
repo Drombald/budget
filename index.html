@@ -452,17 +452,34 @@ function addWithFee(t,fee,man){if(man&&t.t!=='i')recordObs(acc(t.acc),t,fee||0);
   toast((t.t==='x'?'Переказ':'Витрата')+' '+fmt(t.a,t.a%1?2:0)+' + комісія '+fmt(f.a,f.a%1?2:0),()=>{delTx(t);delTx(f);render()})}
 /* ---------- кредитки й картки: банки, комісії, «можна зняти», звірка, самонавчання ---------- */
 // Орієнтовні значення для старту (з ваших розрахунків). Їх уточнюють звірка з банком і ваші операції.
-const BANKS={mono:{n:'Монобанк',cr:{rate:3.2,minPct:5,fee:{pct:4}}},privat:{n:'ПриватБанк',cr:{rate:3.5,minPct:5,fee:{pct:4}},db:{fee:{pct:1.8}}},
-  pumb:{n:'ПУМБ',cr:{rate:2.99,minPct:6,fee:{pct:5}}},abank:{n:'А-Банк',cr:{rate:3.5,minPct:5,fee:{pct:4}}},izi:{n:'Izibank',cr:{rate:3.3,minPct:5,fee:{pct:4}}},
-  obank:{n:'O.Bank',cr:{rate:3.1,minPct:5,fee:{pct:4}}},sense:{n:'Sense Bank',cr:{rate:3.4,minPct:5,fee:{pct:4}}},alliance:{n:'Банк Альянс',cr:{rate:3.5,minPct:5,fee:{pct:5}}},
-  novapay:{n:'NovaPay',cr:{rate:3.5,minPct:5,fee:{pct:4}}},bvr:{n:'БВР',cr:{rate:3.3,minPct:5,fee:{pct:4}}},free:{n:'Free',cr:{rate:3.2,minPct:5.2,fee:{pct:4}}},other:{n:'Інший банк'}};
+// Орієнтовні тарифи з відкритих джерел (minfin, banki.ua, сайти банків), грудень 2026. Банки їх часто змінюють:
+// уточнюйте звіркою з банком. cashOnly — комісія лише за зняття готівки, перекази на картки безкоштовні.
+const BANKS={
+  mono:{n:'Монобанк',cr:{rate:3.1,minPct:4,minAbs:100,grace:62,fee:{pct:4}},db:{fee:{pct:0.9,cashOnly:true}}},
+  privat:{n:'ПриватБанк',cr:{rate:3.5,minPct:5,minAbs:100,grace:55,fee:{pct:4,min:7}},db:{fee:{pct:1}}},
+  pumb:{n:'ПУМБ',cr:{rate:2.99,minPct:3,minAbs:100,grace:62,fee:{pct:3.99}},db:{fee:{pct:0.9,free:50000,cashOnly:true}}},
+  abank:{n:'А-Банк',cr:{rate:3.4,minPct:4,minAbs:100,grace:62,fee:{pct:4,min:100}},db:{fee:{pct:0.9,cashOnly:true}}},
+  sense:{n:'Sense Bank',cr:{rate:3.33,minPct:5,minAbs:100,grace:62,fee:{pct:4,min:20}}},
+  izi:{n:'Izibank',cr:{rate:4.9,minPct:5,minAbs:100,grace:62,fee:{pct:4.9}}},
+  obank:{n:'O.Bank',cr:{rate:3.3,minPct:6,minAbs:100,grace:92,fee:{pct:4}}},
+  oschad:{n:'Ощадбанк',cr:{rate:3.9,minPct:3,minAbs:100,grace:62,fee:{pct:0,cashOnly:true}}},
+  raif:{n:'Райффайзен Банк',cr:{rate:4,minPct:3,minAbs:100,grace:100}},
+  ukrsib:{n:'Укрсиббанк',cr:{rate:4.17,minPct:2,minAbs:50,grace:56}},
+  novapay:{n:'NovaPay',cr:{rate:5,minPct:5,minAbs:100,grace:62,fee:{pct:4}}},
+  alliance:{n:'Банк Альянс',cr:{rate:3.5,minPct:5,fee:{pct:5}}},
+  bvr:{n:'БВР',cr:{rate:3.3,minPct:5,fee:{pct:4}}},
+  free:{n:'Free',cr:{rate:3.2,minPct:5.2,fee:{pct:4}}},
+  other:{n:'Інший банк'}};
+const isCashAcc=id=>id==='__cash'||acc(id)?.type==='cash';
 const SRC={preset:'орієнтовно',bank:'за даними банку',learned:'за вашими операціями'};
 const srcTag=s=>s&&SRC[s]?` <span class="tag">${SRC[s]}</span>`:'';
-const fr=a=>Object.assign({pct:0,fix:0,min:0,mode:'top',free:0},(a&&a.fee)||{});
+const fr=a=>Object.assign({pct:0,fix:0,min:0,mode:'top',free:0,cashOnly:false},(a&&a.fee)||{});
 const isOut=t=>t.t==='x'||(t.t==='e'&&t.c===FT);
-const outUsed=(a,m,ex)=>sum(txOf(m).filter(t=>t.acc===a.id&&t.id!==ex&&isOut(t)),t=>t.a);
+const outUsed=(a,m,ex)=>{const co=fr(a).cashOnly;return sum(txOf(m).filter(t=>t.acc===a.id&&t.id!==ex&&isOut(t)&&(!co||(t.t==='x'&&isCashAcc(t.to)))),t=>t.a)};
 // Комісія за зняття / переказ з картки з урахуванням безкоштовного ліміту цього місяця
-function feeCalc(a,x,m,ex){if(!a||!a.fee||!(x>0))return null;const f=fr(a),used=outUsed(a,m||mk(today()),ex);
+function feeCalc(a,x,m,ex,to){if(!a||!a.fee||!(x>0))return null;const f=fr(a);
+  if(f.cashOnly&&!isCashAcc(to))return{fee:0,base:0,left:0,used:0,desc:'перекази на картки без комісії'};
+  const used=outUsed(a,m||mk(today()),ex);
   const left=Math.max(0,(+f.free||0)-used),base=r2(Math.max(0,x-left));
   let fee=base>0?base*(+f.pct||0)/100+(+f.fix||0):0;if(base>0&&+f.min)fee=Math.max(fee,+f.min);fee=r2(fee);
   const p=[];if(+f.free)p.push(base<x?`без комісії ще ${fmt(left)} з ${fmt(+f.free)} цього місяця`:`безкоштовний ліміт ${fmt(+f.free)} на цей місяць вичерпано`);
@@ -470,13 +487,13 @@ function feeCalc(a,x,m,ex){if(!a||!a.fee||!(x>0))return null;const f=fr(a),used=
   return{fee,base,left,used,desc:p.join(' · ')}}
 function ruleText(a){if(!a.fee)return 'невідомо';const f=fr(a),p=[];
   p.push(`${nf(+f.pct||0)}%`);if(+f.fix)p.push('+ '+fmt(+f.fix));if(+f.min)p.push('мін. '+fmt(+f.min));p.push(f.mode==='in'?'з суми':'зверху');
-  if(+f.free)p.push('без комісії до '+fmt(+f.free)+'/міс');return p.join(', ')}
+  if(+f.free)p.push('без комісії до '+fmt(+f.free)+'/міс');if(f.cashOnly)p.push('лише за готівку');return p.join(', ')}
 // Скільки реально можна зняти чи переказати з картки з урахуванням комісії
 function canWithdraw(a){if(!a||a.type==='cash')return null;
   const av=a.type==='credit'?(+a.limit?(+a.limit)-debt(a):null):(BAL[a.id]||0);if(av==null)return null;if(av<=0)return 0;
   if(!a.fee)return r2(av);const f=fr(a);
-  if(f.mode==='in')return r2(Math.max(0,av-(feeCalc(a,av)?.fee||0)));
-  let lo=0,hi=av;for(let k=0;k<40;k++){const m=(lo+hi)/2;if(m+(feeCalc(a,m)?.fee||0)<=av)lo=m;else hi=m}return Math.floor(lo)}
+  if(f.mode==='in')return r2(Math.max(0,av-(feeCalc(a,av,null,null,'__cash')?.fee||0)));
+  let lo=0,hi=av;for(let k=0;k<40;k++){const m=(lo+hi)/2;if(m+(feeCalc(a,m,null,null,'__cash')?.fee||0)<=av)lo=m;else hi=m}return Math.floor(lo)}
 const cwTxt=a=>{const v=canWithdraw(a);return v==null||a.type==='save'?'':` · <span class="mut">можна зняти ${fmt(v)}</span>`};
 // Спостереження за справжніми комісіями банку: з них застосунок пропонує правило
 function recordObs(a,t,fee){if(!a||!isOut(t))return;const used=outUsed(a,mk(t.d),t.id);
@@ -553,19 +570,19 @@ function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
   return L.map(a=>`<div class="box" style="border-left:4px solid var(--yel)"><b>${h(a.name)}: схоже, ${h(a.sug.why)}</b><p class="hint" style="margin:4px 0 0">Нове правило: ${h(ruleText({fee:a.sug.fee}))}. Зараз: ${h(ruleText(a))}.</p>
   <div class="btns"><button class="btn sm pri" data-a="sugOk" data-id="${h(a.id)}">Оновити правило</button><button class="btn sm" data-a="sugNo" data-id="${h(a.id)}">Ні</button></div></div>`).join('')}
 // Підказка комісії у формах: заповнюється сама, доки ви не змінили поле вручну
-function feeHint(accId,amount,type,cat,inp,hint){if(!inp)return;const a=acc(accId),on=type==='x'||(type==='e'&&cat===FT);
-  const r=on?feeCalc(a,amount):null;if(hint)hint.textContent=r?(r.fee?'Авто: '+fmt(r.fee,r.fee%1?2:0)+' · '+r.desc:'Авто: без комісії · '+r.desc):(on&&a&&!a.fee&&a.type!=='cash'?'Правило комісії для цієї картки ще невідоме: впишіть комісію банку, і застосунок його вивчить.':'');
+function feeHint(accId,amount,type,cat,inp,hint,to){if(!inp)return;const a=acc(accId),on=type==='x'||(type==='e'&&cat===FT);
+  const r=on?feeCalc(a,amount,null,null,type==='x'?to:null):null;if(hint)hint.textContent=r?(r.fee?'Авто: '+fmt(r.fee,r.fee%1?2:0)+' · '+r.desc:'Авто: без комісії · '+r.desc):(on&&a&&!a.fee&&a.type!=='cash'?'Правило комісії для цієї картки ще невідоме: впишіть комісію банку, і застосунок його вивчить.':'');
   if(inp.dataset.man!=='1')inp.value=r&&r.fee?r.fee:''}
 function quickAdd(cat){const a=num($('#qAmt').value);if(a<=0){$('#qAmt').focus();toast('Спершу введіть суму');return}
   const t={id:uid(),t:qType,a:Math.round(a*100)/100,acc:$('#qAcc').value,d:$('#qDate').value||today(),n:$('#qNote').value.trim()};
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
   const fi=$('#qFee'),man=fi.dataset.man==='1';let fee=num(fi.value);
-  if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d));fee=r?r.fee:0}
+  if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d),null,t.to);fee=r?r.fee:0}
   LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';fi.value='';fi.dataset.man='';$('#qFeeH').textContent='';qCat=null;addWithFee(t,fee,man);$('#qAmt').focus()}
-const qFeeUpd=()=>feeHint($('#qAcc').value,num($('#qAmt').value),qType,null,$('#qFee'),$('#qFeeH'));
+const qFeeUpd=()=>feeHint($('#qAcc').value,num($('#qAmt').value),qType,null,$('#qFee'),$('#qFeeH'),$('#qTo').value);
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='qFee')e.target.dataset.man=e.target.value.trim()===''?'':'1';
   if(id==='qAmt')qFeeUpd();if(id==='eF')e.target.dataset.man=e.target.value.trim()===''?'':'1';if(['eA'].includes(id)&&window.__eFeeUpd)window.__eFeeUpd()});
-document.addEventListener('change',e=>{const id=e.target.id;if(id==='qAcc'||id==='qTo')qFeeUpd();if(['eAc','eT','eC'].includes(id)&&window.__eFeeUpd)window.__eFeeUpd()});
+document.addEventListener('change',e=>{const id=e.target.id;if(id==='qAcc'||id==='qTo')qFeeUpd();if(['eAc','eT','eC','eTo'].includes(id)&&window.__eFeeUpd)window.__eFeeUpd()});
 
 const V={};
 V.today=()=>{const P=plan(),td=P.td,m=P.m,c=S.cfg,tx=txOf(m).filter(t=>t.d===td).reverse();
@@ -804,18 +821,18 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
   [{t:'Зберегти',c:'pri',sub:1,f:()=>{const a=num(fv('eA'));if(a<=0){$('#eA').focus();return}
      const n={...t,t:fv('eT'),a:Math.round(a*100)/100,acc:fv('eAc'),d:fv('eD')||today(),n:fv('eN').trim()};
      if(n.t==='x'){n.to=fv('eTo');delete n.c;if(n.to===n.acc)return toast('Оберіть різні рахунки')}else{n.c=fv('eC');delete n.to}
-     const ef=$('#eF'),man=!!ef&&ef.dataset.man==='1';let fee=num(fv('eF'));if(isNew&&!man&&isOut(n)){const r=feeCalc(acc(n.acc),n.a,mk(n.d));fee=r?r.fee:0}
+     const ef=$('#eF'),man=!!ef&&ef.dataset.man==='1';let fee=num(fv('eF'));if(isNew&&!man&&isOut(n)){const r=feeCalc(acc(n.acc),n.a,mk(n.d),null,n.to);fee=r?r.fee:0}
      close();window.__eFeeUpd=null;if(isNew){addWithFee(n,fee,man)}else{putTx(t,n);render();toast('Збережено')}}},
    ...(isNew?[]:[{t:'Видалити',c:'dng',f:()=>{close();delTx(t);render();toast('Запис видалено',()=>{t.u=Date.now();const m=mk(t.d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);render()})}}])]);
   const sync=()=>{const ty=fv('eT');$('#eCw').hidden=ty==='x';$('#eTw').hidden=ty!=='x';$('#eC').innerHTML=catOpts(ty);if($('#eFw'))$('#eFw').hidden=ty==='i'};
   $('#eT').onchange=sync;$('#eCw').hidden=t.t==='x';$('#eTw').hidden=t.t!=='x';if($('#eFw'))$('#eFw').hidden=t.t==='i';
-  window.__eFeeUpd=isNew?()=>feeHint(fv('eAc'),num(fv('eA')),fv('eT'),fv('eC'),$('#eF'),$('#eFH')):null;if(window.__eFeeUpd)window.__eFeeUpd()}
+  window.__eFeeUpd=isNew?()=>feeHint(fv('eAc'),num(fv('eA')),fv('eT'),fv('eC'),$('#eF'),$('#eFH'),fv('eTo')):null;if(window.__eFeeUpd)window.__eFeeUpd()}
 
 function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debit',init:0,limit:0,rate:3.1,payBy:'',grace:62,minPct:5,minAbs:100,retro:true};
   modal(isNew?'Новий рахунок':a.name,`
   <label class="f">Назва<input id="aN" value="${h(a.name)}" required></label>
   <label class="f">Тип<select id="aT">${opt(Object.entries(AT),a.type)}</select></label>
-  <label class="f" id="aBw">Банк<select id="aB"><option value="">—</option>${opt(Object.entries(BANKS).map(([k,v])=>[k,v.n]),a.bank||'')}</select><span class="hint" style="margin:0;font-weight:400">Підставить орієнтовні ставку й комісію. Уточнюються звіркою з банком.</span></label>
+  <label class="f" id="aBw">Банк<select id="aB"><option value="">—</option>${opt(Object.entries(BANKS).map(([k,v])=>[k,v.n]),a.bank||'')}</select><span class="hint" style="margin:0;font-weight:400">Підставить орієнтовні тарифи (з відкритих джерел, грудень 2026): ставку, мінімальний платіж, пільговий період, комісію. Банки їх змінюють, тож уточніть кнопкою «Звірити з банком».</span></label>
   <label class="f" id="aIw"><span id="aIl"></span><input id="aI" inputmode="decimal" value="${h(a.type==='credit'?-(+a.init||0):+a.init||0)}"></label>
   <div id="ccF" class="mb" style="margin:0">
    <label class="f">Кредитний ліміт, ₴<input id="aL" inputmode="decimal" value="${h(a.limit||'')}"></label>
@@ -829,6 +846,7 @@ function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debi
    <div class="grid" style="margin:0"><label class="f">%<input id="aFp" inputmode="decimal" value="${h(a.fee?fr(a).pct:'')}" placeholder="невідомо"></label><label class="f">+ фіксовано, ₴<input id="aFf" inputmode="decimal" value="${h(a.fee&&fr(a).fix?fr(a).fix:'')}" placeholder="0"></label>
    <label class="f">Але не менше, ₴<input id="aFm" inputmode="decimal" value="${h(a.fee&&fr(a).min?fr(a).min:'')}" placeholder="0"></label><label class="f">Як береться<select id="aFo">${opt([['top','Зверху суми'],['in','З суми']],fr(a).mode)}</select></label>
    <label class="f">Без комісії до, ₴ на місяць<input id="aFr" inputmode="decimal" value="${h(a.fee&&fr(a).free?fr(a).free:'')}" placeholder="0"></label></div>
+   <label class="ck"><input type="checkbox" id="aFc"${fr(a).cashOnly?' checked':''}> Комісія лише за зняття готівки (перекази на картки без комісії)</label>
    <p class="hint" style="margin:0">${a.feeSrc?'Зараз: '+SRC[a.feeSrc]+'. ':''}Покупки не рахуються. Якщо комісія невідома, залиште «%» порожнім: застосунок вивчить її з ваших операцій.</p>
    <div class="grid" style="margin:0"><label class="f">Кешбек, %<input id="aCb" inputmode="decimal" value="${h(a.cb||'')}" placeholder="0"></label><label class="f" id="aDw">% на залишок на місяць<input id="aDp" inputmode="decimal" value="${h(a.dep||'')}" placeholder="0"></label></div></div>
   <p class="hint">Поточний баланс розраховується як початкова сума плюс усі записи по рахунку.${isNew?'':' Зараз: '+(a.type==='credit'?'борг '+fmt(debt(a)):fmt(BAL[a.id]||0))+'.'}</p>`,
@@ -836,17 +854,20 @@ function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:'',type:type||'debi
      if(n.type==='credit'){const L=num(fv('aL')),R=num(fv('aR')),M=num(fv('aM'));
        if(L!==(+a.limit||0))n.limitSrc=null;if(R!==(+a.rate||0))n.rateSrc=$('#aR').dataset.pre===String(R)?'preset':null;if(M!==(+a.minPct||0))n.minSrc=$('#aM').dataset.pre===String(M)?'preset':null;
        Object.assign(n,{limit:L,rate:R,payBy:fv('aP'),grace:num(fv('aG'))||62,minPct:M,minAbs:num(fv('aMa')),retro:$('#aRt').checked})}
-     if(n.type!=='cash'){const nf0=fv('aFp').trim()===''?null:{pct:num(fv('aFp')),fix:num(fv('aFf')),min:num(fv('aFm')),mode:fv('aFo'),free:num(fv('aFr'))};
-       if(JSON.stringify(nf0)!==JSON.stringify(a.fee?fr(a):null)){n.fee=nf0;n.feeSrc=nf0&&$('#aFp').dataset.pre===String(nf0.pct)&&!nf0.fix&&!nf0.min&&!nf0.free?'preset':null;delete n.sug}
+     if(n.type!=='cash'){const nf0=fv('aFp').trim()===''?null:{pct:num(fv('aFp')),fix:num(fv('aFf')),min:num(fv('aFm')),mode:fv('aFo'),free:num(fv('aFr')),cashOnly:$('#aFc').checked};
+       if(JSON.stringify(nf0)!==JSON.stringify(a.fee?fr(a):null)){n.fee=nf0;n.feeSrc=nf0&&$('#aFp').dataset.pre===JSON.stringify(nf0)?'preset':null;delete n.sug}
        n.cb=num(fv('aCb'))||0;n.dep=num(fv('aDp'))||0}
      n.u=Date.now();S.cfg.accs=isNew?[...S.cfg.accs,n]:S.cfg.accs.map(x=>x.id===a.id?n:x);saveCfg();close();render()}},
    ...(isNew||a.type==='cash'?[]:[{t:'Звірити з банком',f:()=>{close();recModal(acc(a.id))}}]),
    ...(isNew?[]:[{t:'Видалити рахунок',c:'dng',f:e=>{if(allTx().some(t=>t.acc===a.id||t.to===a.id)&&!e.dataset.sure){e.dataset.sure=1;e.textContent='Є записи. Видалити все одно?';return}confirmBtn(e,()=>{S.cfg.accs=S.cfg.accs.filter(x=>x.id!==a.id);S.dead['accs:'+a.id]=Date.now();saveCfg();close();render()})}}])]);
   const sync=()=>{const ty=fv('aT'),cr=ty==='credit';$('#ccF').hidden=!cr;$('#feeF').hidden=ty==='cash';$('#aBw').hidden=ty==='cash'||ty==='save';$('#aDw').hidden=cr;$('#aIl').textContent=cr?'Борг на початок обліку, ₴':'Залишок на початок обліку, ₴'};$('#aT').onchange=sync;sync();
-  $('#aB').onchange=()=>{const b=BANKS[fv('aB')],cr=fv('aT')==='credit',pre=b&&(cr?b.cr:b.db);if(!pre)return;
-    if(cr&&pre.rate!=null){$('#aR').value=pre.rate;$('#aR').dataset.pre=String(pre.rate)}if(cr&&pre.minPct!=null){$('#aM').value=pre.minPct;$('#aM').dataset.pre=String(pre.minPct)}
-    if(pre.fee&&$('#aFp').value.trim()===''){$('#aFp').value=pre.fee.pct;$('#aFp').dataset.pre=String(pre.fee.pct)}
-    if(!fv('aN').trim())$('#aN').value=b.n+(cr?' (кредитка)':'');toast('Підставлено орієнтовні значення «'+b.n+'». Перевірте їх.')}}
+  $('#aB').onchange=()=>{const b=BANKS[fv('aB')],cr=fv('aT')==='credit',pre=b&&(cr?b.cr:b.db);if(!b)return;
+    if(!fv('aN').trim()||Object.values(BANKS).some(x=>fv('aN').startsWith(x.n)))$('#aN').value=b.n+(cr?' (кредитка)':'');
+    if(!pre)return toast('Для «'+b.n+'» тарифів немає: впишіть їх або звірте з банком.');
+    const setv=(id,v)=>{if(v!=null){$('#'+id).value=v;$('#'+id).dataset.pre=String(v)}};
+    if(cr){setv('aR',pre.rate);setv('aM',pre.minPct);setv('aMa',pre.minAbs);setv('aG',pre.grace)}
+    if(pre.fee){const f=Object.assign({pct:0,fix:0,min:0,mode:'top',free:0,cashOnly:false},pre.fee);$('#aFp').value=f.pct;$('#aFf').value=f.fix||'';$('#aFm').value=f.min||'';$('#aFo').value=f.mode;$('#aFr').value=f.free||'';$('#aFc').checked=!!f.cashOnly;$('#aFp').dataset.pre=JSON.stringify(f)}
+    toast('Підставлено орієнтовні тарифи «'+b.n+'» (грудень 2026). Перевірте їх у банку.')}}
 
 function planModal(kind,x){const isNew=!x,list=kind==='rec'?'rec':'incomes';x=x||{id:uid(),name:'',amount:'',day:kind==='rec'?1:5,acc:S.cfg.accs[1]?.id||S.cfg.accs[0]?.id,cat:kind==='rec'?'Дім':'Зарплата'};
   const cats=kind==='rec'?S.cfg.exp:S.cfg.inc;
