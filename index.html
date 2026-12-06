@@ -374,7 +374,7 @@ function fxPanelHTML(){const due=fxDue();if(!due.length)return '';const curs=[..
   return `<div class="box" style="border-left:4px solid var(--yel)">${curs.map(c=>{const B=FX.banks||{},v=fxVerdict(c),best=fxBest(c);
     const row=Object.entries(B).filter(([k,x])=>+x?.[c]?.sell).map(([k,x])=>`${FXB[k]||k} <b class="${best&&best.b===k?'pos':''}">${fxRateTxt(x[c].sell)}</b>`).join(' · ');
     const ver=!v?'':v.learn?'Збираю курси за тиждень для порівняння.':v.best?`<span class="pos">✓ Найвигідніший курс за тиждень</span> (мінімум тижня ${fxRateTxt(v.mn)}).`:v.cheap?`Нижче середнього за тиждень, але мінімум був ${fxRateTxt(v.mn)} (+${fxRateTxt(v.diff)} ₴).`:`<span class="neg">Дорожче за мінімум тижня на ${fxRateTxt(v.diff)} ₴</span>: можна почекати.`;
-    const ob=due.filter(H=>H.cur===c).map(H=>`${H.role==='rent'?'Оренда':'Від квартирантів'} «${h(H.name)}» ${fxAmt(H.rent,c)} ≈ ${fmt(rentUAH(H))}`).join(' · ');
+    const FP=fxPlan(),ob=due.filter(H=>H.cur===c).map(H=>{const p=FP[H.id];return `${H.role==='rent'?'Оренда':'Від квартирантів'} «${h(H.name)}» ${fxAmt(H.rent,c)} ≈ ${fmt(rentUAH(H))}`+(!p?'':!p.short?` — <span class="pos">${CUR[c]} на оплату вже є</span>`:`: є ${fxAmt(p.have,c)}, бракує ${fxAmt(p.short,c)}`+(p.can>=p.short?'':p.can>0?`, на наявні гривні можна купити ${fxAmt(p.can,c)}`:', гривень на купівлю поки немає'))}).join(' · ');
     return `<b>Курс ${CUR[c]} сьогодні (купівля валюти)</b><p style="margin:4px 0 0">${row||'немає даних'}</p><p class="hint" style="margin:4px 0 0">${ver}${ob?' '+ob+'.':''}</p>`}).join('<hr style="border:0;border-top:1px solid var(--line);margin:10px 0">')}
   <div class="btns"><button class="btn sm pri" data-a="fxTrade" data-v="buy">Купити валюту</button><button class="btn sm" data-a="fxTrade" data-v="sell">Продати валюту</button></div>
   <div class="grid" style="margin-top:8px"><label class="f">Рахувати оренду за курсом<select id="fxBank">${opt([['best','найвигіднішим'],...Object.keys(FX.banks||{}).map(k=>[k,FXB[k]||k])],LS.get('fxBank')||'best')}</select></label></div>
@@ -384,6 +384,11 @@ document.addEventListener('change',e=>{if(e.target.id==='fxBank'){LS.set('fxBank
 function fxBuy(cur){const B=FX?.banks||{};let best=null;for(const[k,v]of Object.entries(B)){if(k==='nbu')continue;const s=+v?.[cur]?.buy;if(s>0&&(!best||s>best.v))best={v:s,b:k}}
   if(!best&&+B.nbu?.[cur]?.buy)best={v:+B.nbu[cur].buy,b:'nbu'};return best}
 const isFxAcc=id=>acc(id)?.type==='fx';
+function fxPlan(){const left={},out={};let uah=Math.max(0,sum(S.cfg.accs.filter(a=>a.type==='cash'||a.type==='debit'),a=>BAL[a.id]||0));
+  for(const a of S.cfg.accs)if(a.type==='fx')left[a.cur]=(left[a.cur]||0)+Math.max(0,BAL[a.id]||0);
+  for(const H of fxDue()){if(H.role!=='rent')continue;const c=H.cur,rent=+H.rent,have=Math.min(rent,left[c]||0);left[c]=(left[c]||0)-have;
+    const short=r2(rent-have),rt=fxBest(c)?.v||fxRate(c)||0,can=rt?Math.min(short,Math.floor(uah/rt)):0;uah-=can*rt;out[H.id]={have:r2(have),short,can}}
+  return out}
 const fxNeed=()=>fxDue().length>0||S.cfg.accs.some(a=>a.type==='fx');
 // гривневий еквівалент валютного рахунку (за курсом купівлі банком — скільки отримаєте, якщо продасте)
 const fxAccUAH=a=>{const r=fxBuy(a.cur)?.v||fxRate(a.cur)||0;return r2((BAL[a.id]||0)*r)};
@@ -1278,7 +1283,8 @@ function nEvents(){const N=nset(),now=Date.now(),td=today(),m=mk(td),nm=addM(m,1
 function abSync(){if(!AB)return;try{
   const P=plan(),f=freq('e',90),wc=(LS.get('wcats')||[]).filter(x=>S.cfg.exp.includes(x)),
     cats=wc.length?wc.slice(0,6):S.cfg.exp.filter(x=>x!==FT&&x!=='Погашення кредиту').sort((a,b)=>(f[b]||0)-(f[a]||0)).slice(0,6);
-  if(AB.fxWatch){const N=nset(),items=fxDue().map(H=>({cur:H.cur,amt:+H.rent||0,name:(H.role==='rent'?'Оренда «':'Від квартирантів «')+H.name+'»'}));
+  if(AB.fxWatch){const N=nset(),FP=fxPlan(),items=fxDue().map(H=>{const p=FP[H.id];if(!p)return {cur:H.cur,amt:+H.rent||0,name:'Від квартирантів «'+H.name+'»'};
+      if(!p.can)return null;const s=CUR[H.cur]||H.cur;return {cur:H.cur,amt:p.can,name:'Оренда «'+H.name+'» '+nf(+H.rent)+' '+s+(p.have?': є '+nf(p.have)+' '+s:'')+', бракує '+nf(p.short)+' '+s+'. '+(p.can<p.short?'На наявні гривні можна купити':'Докупити')}}).filter(Boolean);
     AB.fxWatch(JSON.stringify({on:!!N.fx&&items.length>0,time:N.time,items}))}
   AB.setWidget(JSON.stringify({left:Math.round(P.left),daily:Math.round(Math.max(0,P.daily)),spent:Math.round(P.spentToday),over:P.left<0,cats,day:P.td}));
   AB.schedule(JSON.stringify(nEvents()))}catch(e){}}
