@@ -1116,6 +1116,15 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
    ${AB||isIOS()?'':`<a class="it" href="help.html?os=android#install" style="color:inherit;text-decoration:none"><div class="l"><div class="t">Застосунок для Android</div><div class="s">Віджет на головному екрані і сповіщення</div></div><div class="v">›</div></a>`}
   </div><p class="hint">${AB?'Застосунок для Android. ':''}Дані зберігаються лише на цьому телефоні. Рахунки й картки — на вкладці «Рахунки».</p>`)};
 
+/* ---------- повернення в застосунок: свіжий стан і нова версія ---------- */
+// Після згортання: якщо нічого не вводиться (немає відкритого вікна, не набрана сума, курсор не в полі),
+// перемальовуємо екран (міг змінитися день, прийти дані іншого телефона), а якщо на сайті нова версія — перезавантажуємо.
+let VER=null,verAt=0;
+async function verNow(){try{const r=await fetch('index.html',{method:'HEAD',cache:'no-store'});if(!r.ok)return null;return r.headers.get('etag')||r.headers.get('last-modified')}catch(e){return null}}
+const midInput=()=>!$('#mdl').hidden||!!($('#qAmt')&&$('#qAmt').value.trim())||(document.activeElement&&document.activeElement.matches('input,textarea,select'));
+async function onReturn(){if(!loaded||midInput())return;render();
+  if(Date.now()-verAt<30000||!navigator.onLine)return;verAt=Date.now();const v=await verNow();
+  if(v&&VER&&v!==VER&&!midInput()&&!document.hidden){if(saveT){clearTimeout(saveT);await flush()}location.reload()}else if(v&&!VER)VER=v}
 /* ---------- згортані розділи: застосунок пам'ятає, які ви відкрили ---------- */
 const DOPEN=new Set(LS.get('dopen')||[]),DSHUT=new Set(LS.get('dshut')||[]);
 const dOpen=(k,def)=>DOPEN.has(k)||(def&&!DSHUT.has(k));
@@ -1716,7 +1725,8 @@ render();
   render();
   if(dOpen('qmore'))$('#qMore').open=true;abImport();
   setTimeout(()=>cloudSync(),1200);setInterval(()=>{if(!document.hidden)cloudSync()},180000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)cloudSync()});addEventListener('online',()=>cloudSync());if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){cloudSync();onReturn()}});verNow().then(v=>{VER=v});
+  let lastRet=0;window.appResume=()=>{if(Date.now()-lastRet<3000)return;lastRet=Date.now();cloudSync();onReturn()};addEventListener('focus',()=>window.appResume());window.appPause=()=>{if(saveT){clearTimeout(saveT);flush()}};addEventListener('online',()=>cloudSync());if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
   if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
