@@ -256,7 +256,7 @@ const IDB={db:null,
   set(k,v){return new Promise((res,rej)=>{const t=IDB.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}};
 let saveT=null;
 const snap=()=>({v:3,cfg:S.cfg,cfgU:S.cfgU,months:S.months,meters:S.meters,dead:S.dead,peers:S.peers,vaults:S.vaults,myCopy:S.myCopy,peerFT:S.peerFT,ftDis:S.ftDis});
-function persist(){if(!loaded)return;clearTimeout(saveT);saveT=setTimeout(flush,200)}
+function persist(){if(!loaded)return;clearTimeout(saveT);saveT=setTimeout(flush,200);if(typeof cloudSoon==='function')cloudSoon()}
 async function flush(){saveT=null;const st=snap();
   try{if(!IDB.db)throw 0;await IDB.set('state',JSON.parse(JSON.stringify(st)))}catch(e){try{localStorage.setItem('fin:state',JSON.stringify(st))}catch(e2){banner('Не вдалося зберегти дані: пам’ять браузера заповнена. Завантажте резервну копію у вкладці «Ще».')}}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveT){clearTimeout(saveT);flush()}});
@@ -1023,9 +1023,9 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   const lb=LS.get('lastBk'),held=[S.myCopy,...Object.values(S.vaults)].filter(Boolean),dd=x=>fd(ds(new Date(x)));
   const sm=x=>`<small>${x}</small>`;
   return `<h2>Ще</h2>`+
-  det('s-sync','Цей телефон і синхронізація'+sm(ME.last?'синхр. '+fd(ds(new Date(ME.last))):'ще не було'),`<div class="grid" style="margin-top:0"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
+  det('s-sync','Цей телефон і синхронізація'+sm(cloudOn()?'автосинхронізація ✓':ME.last?'синхр. '+fd(ds(new Date(ME.last))):'ще не було'),`<div class="grid" style="margin-top:0"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
   <label class="f">Якщо запис змінили на обох телефонах одночасно, перемагає<select id="meR">${opt([['host','версія цього телефона'],['guest','версія іншого телефона']],ME.role)}</select></label></div>
-  <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn pri" data-a="sync">Синхронізувати через Wi-Fi</button></div>
+  <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn${cloudOn()?'':' pri'}" data-a="syncWifi">Синхронізувати через Wi-Fi</button></div>${cloudHTML()}
   <p class="hint">Рахунки й записи лишаються на цьому телефоні. Під час синхронізації телефони обмінюються лише підсумками за місяць, житлом і (якщо задано пароль копії) зашифрованими копіями даних одне одного. Імена на двох телефонах мають бути різні. ${ME.last?'Остання синхронізація: '+fd(ds(new Date(ME.last)))+' о '+new Date(ME.last).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})+(ME.peer?' з «'+h(ME.peer)+'»':'')+'.':'Синхронізацій ще не було.'}</p>`,true)+
   det('s-plan','Доходи й регулярні платежі'+sm(c.incomes.length+' дох. · '+c.rec.length+' плат.'),`<p class="hint" style="margin-top:0">Зарплата, аванс: за ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Доходів немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
   <p class="hint">Оренда, кредит, підписки, зв’язок: резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Платежів немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>`)+
@@ -1229,7 +1229,12 @@ const A={
   bkHeld:()=>restoreModal([S.myCopy,...Object.values(S.vaults)].filter(Boolean),'Захищені копії, що зберігаються на цьому телефоні після синхронізацій.'),
   dlCsv:()=>dl('budget-'+today()+'.csv','\ufeff'+csv(),'text/csv'),
   meSave:()=>{ME.name=fv('meN').trim()||'Я';ME.role=fv('meR');LS.set('me',ME);render();toast('Збережено')},
-  sync:()=>syncOpen(),
+  sync:()=>cloudOn()?(toast('Синхронізуємо…'),cloudSync(true).then(()=>{render();toast(CS.err||'Синхронізовано')})):syncOpen(),
+  syncWifi:()=>syncOpen(),
+  cloudNew:()=>{FAM={r:rid(16),k:vE(crypto.getRandomValues(new Uint8Array(32))),on:true};FK=null;LS.set('fam',FAM);CS.seen={};CS.hash='';CS.err='';CS.peer='';csSave();cloudSync(true);famCodeModal(true)},
+  famJoin:()=>famJoin(),famShow:()=>famCodeModal(false),famCopy:()=>copy(famCode(),'Код скопійовано'),
+  cloudNow:()=>{toast('Синхронізуємо…');cloudSync(true).then(()=>{render();toast(CS.err||'Синхронізовано')})},
+  cloudOff:b=>confirmBtn(b,async()=>{await fsDel('dev');await fsDel('vault');FAM=null;FK=null;LS.set('fam',null);CS.peer='';CS.err='';CS.ok=0;csSave();render();toast('Автосинхронізацію вимкнено, ваші дані з сервера видалено')}),
   imp:b=>{let d;try{d=JSON.parse(fv('imp'))}catch(e){return toast('Це не схоже на резервну копію')}if(!d||!d.cfg||!d.months)return toast('Це не схоже на резервну копію');
     confirmBtn(b,()=>{S.cfg=fixCfg(d.cfg);S.cfgU=d.cfgU||{};S.months=d.months;S.meters=fixMeters(d.meters);S.dead=d.dead||{};S.peers=d.peers||{};S.peerFT=d.peerFT||{};S.ftDis=d.ftDis||{};persist();render();toast('Дані відновлено')})}
 };
@@ -1303,7 +1308,7 @@ function notifHTML(){if(!AB)return '';const N=nset();
 
 /* ---------- допоміжне ---------- */
 function people(){return [...new Set(allTx().map(t=>t.by).filter(Boolean))]}
-function status(){$('#st').textContent=ME.last?'Синхр. '+fd(ds(new Date(ME.last))):'Дані лише на цьому телефоні'}
+function status(){const x=cloudOn()?(CS.err&&!CS.ok?'Синхронізація: помилка':CS.ok?'Синхронізовано '+(ds(new Date(CS.ok))===today()?new Date(CS.ok).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'}):fd(ds(new Date(CS.ok)))):'Синхронізуємо…'):ME.last?'Синхр. '+fd(ds(new Date(ME.last))):'Дані лише на цьому телефоні';$('#st').textContent=x}
 function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';return ['Дата;Тип;Сума;Категорія;Рахунок;Куди;Коментар;Хто',...allTx().sort((a,b)=>a.d<b.d?-1:1).map(t=>[t.d,{e:'Витрата',i:'Дохід',x:'Переказ'}[t.t],String(t.a).replace('.',','),t.c||'',accName(t.acc),t.to?accName(t.to):'',t.n||'',t.by||''].map(q).join(';'))].join('\n')}
 function dl(name,text,type){if(AB){AB.shareFile(name,type,text);return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 document.addEventListener('change',e=>{if(e.target.matches('.svc2 [data-f=type]'))rerenderRows()});
@@ -1394,11 +1399,11 @@ function mySum(){const o={};
     else if(acc(t.to)?.type==='credit'&&acc(t.acc)?.type!=='credit')r.d+=t.a}
   const from=addM(mk(today()),-12),out={};
   for(const[k,v]of Object.entries(o))if(k>=from)out[k]={e:Math.round(v.e),i:Math.round(v.i),d:Math.round(v.d),fi:Math.round(v.fi),fo:Math.round(v.fo)};return out}
-async function syncPayload(){let mine=null;try{mine=await sealMine()}catch(e){}
-  return{v:3,from:ME.name,role:ME.role,sum:mySum(),vaults:[mine,...Object.values(S.vaults)].filter(Boolean),ft:myFT(),
+async function syncPayload(wifi=true){let mine=null;if(wifi)try{mine=await sealMine()}catch(e){}
+  return{v:3,from:ME.name,role:ME.role,sum:mySum(),vaults:wifi?[mine,...Object.values(S.vaults)].filter(Boolean):[],ft:myFT(),fam:wifi&&FAM&&FAM.on?{r:FAM.r,k:FAM.k}:undefined,
   homes:S.cfg.homes.map(x=>({...x,acc:''})),meters:S.meters,
   dead:Object.fromEntries(Object.entries(S.dead).filter(([k])=>k.startsWith('homes:')||k.startsWith('m:')))}}
-function merge(R){
+function merge(R,at){
   if(!R||R.v!==3)throw new Error('Різні версії застосунку. Відкрийте застосунок з інтернетом на обох телефонах, щоб він оновився, і спробуйте ще раз.');
   if(!R.from||R.from===ME.name)throw new Error('На обох телефонах однакове ім’я «'+ME.name+'». Змініть ім’я у вкладці «Ще» на одному з них.');
   const hostWins=R.role==='host'&&ME.role!=='host';
@@ -1411,9 +1416,73 @@ function merge(R){
   for(const x of fixMeters(R.meters)){const k=x.h+'|'+x.m,l=mm[k];if(!l||newer(x.u,l.u)){if(!l||JSON.stringify(l)!==JSON.stringify(x))mc++;mm[k]=x}}
   S.cfg.homes=Object.values(hm).filter(x=>!(dead['homes:'+x.id]>=(x.u||0)));
   S.meters=Object.values(mm).filter(x=>!(dead['m:'+x.h+'|'+x.m]>=(x.u||0)));
-  S.dead=dead;S.peers={...S.peers,[R.from]:{u:Date.now(),s:R.sum||{}}};
+  S.dead=dead;S.peers={...S.peers,[R.from]:{u:at||Date.now(),s:R.sum||{}}};if(R.fam)famAdopt(R.fam);
   const had=S.myCopy?.u;keepVaults(R.vaults);S.peerFT={...S.peerFT,[R.from]:Array.isArray(R.ft)?R.ft:[]};const ftn=ftPending().length;
   return{hc,mc,ftn,mine:S.myCopy&&S.myCopy.u!==had?S.myCopy:null,theirs:(R.vaults||[]).some(v=>v&&v.name===R.from)}}
+
+/* ---------- автосинхронізація через сервер (Google Firebase) ---------- */
+// Телефони обмінюються тим самим, що й через Wi-Fi, але через сервер і самі.
+// Усе шифрується сімейним ключем, який є лише на двох телефонах: сервер бачить тільки шифр.
+const FB={p:'moi-biudzhet',k:''},FBON=!!FB.p;
+const FBU=(path,q)=>{const s=[q,FB.k&&'key='+FB.k].filter(Boolean).join('&');return `https://firestore.googleapis.com/v1/projects/${FB.p}/databases/(default)/documents/${path}${s?'?'+s:''}`};
+const rid=n=>vE(crypto.getRandomValues(new Uint8Array(n))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+let FAM=LS.get('fam'),FK=null;const CS=Object.assign({seen:{},hash:'',w:0,ok:0,err:'',peer:'',pu:0,vt:0,vr:0},LS.get('cs')||{});
+const csSave=()=>{const{busy,...o}=CS;LS.set('cs',o)};
+const DEV=(()=>{let d=LS.get('dev');if(!d){d=rid(12);LS.set('dev',d)}return d})();
+async function famKey(){if(!FAM)return null;if(!FK)FK=await crypto.subtle.importKey('raw',vD(FAM.k),'AES-GCM',false,['encrypt','decrypt']);return FK}
+async function zipS(s){if(!window.CompressionStream)return{z:0,b:TE.encode(s)};return{z:1,b:new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())}}
+async function unzipS(b,z){return z?await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text():TD.decode(b)}
+async function seal(obj){const{z,b}=await zipS(JSON.stringify(obj)),iv=crypto.getRandomValues(new Uint8Array(12));
+  return{z,iv:vE(iv),ct:vE(await crypto.subtle.encrypt({name:'AES-GCM',iv},await famKey(),b)),u:Date.now()}}
+async function unseal(f){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:vD(f.iv)},await famKey(),vD(f.ct));return JSON.parse(await unzipS(new Uint8Array(pt),f.z))}
+const toFS=d=>({fields:{z:{integerValue:String(d.z)},iv:{stringValue:d.iv},ct:{stringValue:d.ct},u:{integerValue:String(d.u)}}});
+const fromFS=x=>{const f=x.fields||{};return{id:x.name.split('/').pop(),z:+(f.z?.integerValue||0),iv:f.iv?.stringValue||'',ct:f.ct?.stringValue||'',u:+(f.u?.integerValue||0)}};
+async function fsList(kind){const r=await fetch(FBU(`fam/${FAM.r}/${kind}`,'pageSize=20'),{cache:'no-store'});if(!r.ok)throw new Error('Сервер відповів '+r.status);return((await r.json()).documents||[]).map(fromFS)}
+async function fsPut(kind,d){const r=await fetch(FBU(`fam/${FAM.r}/${kind}/${DEV}`),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(toFS(d))});if(!r.ok)throw new Error('Сервер відповів '+r.status)}
+async function fsDel(kind){try{await fetch(FBU(`fam/${FAM.r}/${kind}/${DEV}`),{method:'DELETE'})}catch(e){}}
+async function sha(s){return vE(await crypto.subtle.digest('SHA-256',TE.encode(s)))}
+const cloudOn=()=>FBON&&FAM&&FAM.on&&window.crypto?.subtle;
+// Прийняти сімейний ключ з іншого телефона (через Wi-Fi або код). Якщо ключі різні, обидва телефони виберуть той самий.
+function famAdopt(f){if(!f||!f.r||!f.k)return false;if(FAM&&FAM.r===f.r){if(!FAM.on){FAM.on=true;LS.set('fam',FAM)}return false}
+  if(FAM&&FAM.on&&FAM.r<f.r)return false;FAM={r:f.r,k:f.k,on:true};FK=null;LS.set('fam',FAM);CS.seen={};CS.hash='';CS.vt=0;CS.vr=0;CS.err='';csSave();setTimeout(()=>cloudSync(true),500);return true}
+let cloudT=null;const cloudSoon=()=>{if(!cloudOn())return;clearTimeout(cloudT);cloudT=setTimeout(()=>cloudSync(),6000)};
+async function cloudSync(force){if(!cloudOn()||CS.busy||!loaded)return;if(!navigator.onLine){CS.err='Немає інтернету: синхронізуємо, щойно з’явиться.';status();return}
+  CS.busy=true;let got=0;
+  try{
+    // 1. Забрати дані іншого телефона (лише якщо вони змінилися)
+    let err='';
+    for(const d of await fsList('dev')){if(d.id===DEV||!d.ct)continue;if(!force&&(CS.seen[d.id]||0)>=d.u)continue;
+      let R;try{R=await unseal(d)}catch(e){err='Не вдалося розшифрувати дані іншого телефона. Підключіть його наново кодом сім’ї.';continue}
+      if(R.from===ME.name){err='На обох телефонах однакове ім’я «'+ME.name+'». Змініть його в «Ще» на одному з них.';continue}
+      try{merge(R,d.u);CS.seen[d.id]=d.u;CS.peer=R.from;CS.pu=d.u;got++}catch(e){err=e.message}}
+    // захищені копії одне одного — раз на день
+    if(force||Date.now()-CS.vr>864e5){for(const d of await fsList('vault')){if(d.id===DEV||!d.ct)continue;try{keepVaults([await unseal(d)]);got++}catch(e){}}CS.vr=Date.now()}
+    if(got)persist();
+    // 2. Віддати свої дані, якщо вони змінилися (або раз на 6 годин, щоб інший телефон бачив, що ми на зв’язку)
+    const P=await syncPayload(false),hs=await sha(JSON.stringify(P));
+    if(force||hs!==CS.hash||Date.now()-CS.w>6*36e5){await fsPut('dev',await seal(P));CS.hash=hs;CS.w=Date.now()}
+    if(VK&&(force||Date.now()-CS.vt>864e5)){const v=await sealMine();if(v){const s=await seal(v);if(s.ct.length<9e5)await fsPut('vault',s);CS.vt=Date.now()}}
+    CS.ok=Date.now();CS.err=err;if(got){ME.last=Date.now();ME.peer=CS.peer;LS.set('me',ME)}
+  }catch(e){CS.err=(e&&e.message&&!/fetch/i.test(e.message)?e.message:'Сервер недоступний')+'. Спробуємо пізніше.'}
+  CS.busy=false;csSave();if(got){if(busyInput())pending=true;else render()}else status()}
+function famCode(){return 'BF1:'+FAM.r+'.'+FAM.k}
+function famCodeModal(first){modal('Код сім’ї',`<p style="margin:0">${first?'Автосинхронізацію увімкнено на цьому телефоні. ':''}На <b>другому телефоні</b>: «Ще» → «Цей телефон і синхронізація» → <span class="k">Ввести код сім’ї</span> і наведіть камеру на цей код.</p>
+  ${qrHTML(famCode())}<details><summary>Камера не працює? Код текстом</summary><p class="hint">Код — це ключ до ваших спільних даних. Передавайте його лише другому телефону сім’ї.</p><div class="btns"><button class="btn" type="button" data-a="famCopy">Копіювати код</button></div></details>
+  <p class="hint">Або просто синхронізуйте телефони один раз через Wi-Fi: код передасться сам.</p>`,[{t:'Готово',c:'pri',f:()=>{close();render()}}])}
+async function famJoin(){modal('Ввести код сім’ї','<div id="sy"></div>',[]);SY={};
+  syStep(`<p>Наведіть камеру на код сім’ї на іншому телефоні.</p><video id="syV" playsinline muted autoplay></video>
+  <details><summary>Камера не працює? Вставити код текстом</summary><textarea id="syIn" placeholder="BF1:…"></textarea><div class="btns"><button class="btn" type="button" id="syUse">Використати код</button></div></details>`);
+  const use=c=>{c=String(c).trim();const m=/^BF1:([A-Za-z0-9_-]{16,})\.([A-Za-z0-9+/=]{40,})$/.exec(c);if(!m)return toast('Це не код сім’ї');
+    syncStop();FAM=null;FK=null;famAdopt({r:m[1],k:m[2]});close();render();toast('Автосинхронізацію увімкнено')};
+  $('#syUse').onclick=()=>use($('#syIn').value);
+  try{SY.stream=await cam();scanLoop($('#syV'),use,/^BF1:/)}catch(e){const v=$('#syV');if(v)v.replaceWith(Object.assign(document.createElement('p'),{className:'hint',textContent:'Камера недоступна: вставте код текстом нижче.'}))}}
+function cloudHTML(){if(!FBON)return '';
+  if(!FAM||!FAM.on)return `<h3 style="margin:14px 0 4px">Автосинхронізація</h3><p class="hint" style="margin:0">Телефони обмінюються даними самі, через інтернет, без зустрічі і QR щоразу. Дані шифруються ключем, який є лише на ваших двох телефонах: сервер Google бачить тільки шифр.</p>
+  <div class="btns"><button class="btn pri" data-a="cloudNew">Увімкнути автосинхронізацію</button><button class="btn" data-a="famJoin">Ввести код сім’ї</button></div>`;
+  const tm=x=>x?(ds(new Date(x))===today()?'сьогодні о ':fd(ds(new Date(x)))+' о ')+new Date(x).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'}):'ще не було';
+  return `<h3 style="margin:14px 0 4px">Автосинхронізація <span class="pos">увімкнена</span></h3>
+  <p class="hint" style="margin:0">Останній обмін: ${tm(CS.ok)}. ${CS.peer?`Дані «${h(CS.peer)}» від ${tm(CS.pu)}.`:'Другий телефон ще не підключився: відкрийте на ньому «Ввести код сім’ї».'}${CS.err?`<br><span class="neg">${h(CS.err)}</span>`:''}</p>
+  <div class="btns"><button class="btn pri" data-a="cloudNow">Синхронізувати зараз</button><button class="btn" data-a="famShow">Код сім’ї</button><button class="btn dng" data-a="cloudOff">Від’єднати</button></div>`}
 /* ---------- перекази в сім’ї: підтвердження другою стороною ---------- */
 // При синхронізації кожен телефон передає свої записи «Переказ у сім’ї» за 60 днів: лише id, тип, суму і дату.
 function myFT(){const from=addDays(today(),-60);
@@ -1487,13 +1556,13 @@ function qrHTML(code){if(!window.qrcode)return '<p class="neg">Бібліоте�
 function textFallback(code){return `<details><summary>Камера не працює? Код текстом</summary><p class="hint">Цей спосіб передає лише дані для з’єднання, без ваших записів. Скопіюйте код і передайте його іншому телефону, наприклад у месенджері, а отриманий код вставте нижче.</p>
   ${code?`<div class="btns"><button class="btn" type="button" id="syCp">Копіювати мій код</button></div>`:''}<textarea id="syIn" placeholder="Вставте код з іншого телефона"></textarea><div class="btns"><button class="btn" type="button" id="syUse">Використати код</button></div></details>`}
 function bindFallback(code,onCode){if(code&&$('#syCp'))$('#syCp').onclick=()=>copy(code,'Код скопійовано');if($('#syUse'))$('#syUse').onclick=()=>{const v=$('#syIn').value.trim();if(v){cancelAnimationFrame(SY.raf);onCode(v)}}}
-function scanLoop(v,onCode){
+function scanLoop(v,onCode,re=/^BS[01]:/){
   const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
   if(SY.stream){v.srcObject=SY.stream;v.play().catch(()=>{})}
   let busy=false;const tick=()=>{if(!SY||SY.dead)return;SY.raf=requestAnimationFrame(tick);if(busy||!SY.stream||v.readyState<2||!window.jsQR)return;
     const k=Math.min(1,800/Math.max(v.videoWidth,v.videoHeight));c.width=v.videoWidth*k|0;c.height=v.videoHeight*k|0;x.drawImage(v,0,0,c.width,c.height);
     const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'});
-    if(r&&/^BS[01]:/.test(r.data)&&r.data!==SY.mine){busy=true;cancelAnimationFrame(SY.raf);if(navigator.vibrate)navigator.vibrate(60);onCode(r.data)}};
+    if(r&&re.test(r.data)&&r.data!==SY.mine){busy=true;cancelAnimationFrame(SY.raf);if(navigator.vibrate)navigator.vibrate(60);onCode(r.data)}};
   tick()}
 function scan(text,onCode,code){
   syStep(`<p>${text}</p><video id="syV" playsinline muted autoplay></video><p class="hint">Тримайте телефон на відстані 15–25 см. Яскравість екрана іншого телефона краще підняти.</p>${SY.back?'<div class="btns"><button class="btn" type="button" id="syBack">Показати мій код знову</button></div>':''}${textFallback(code)}`);
@@ -1577,7 +1646,9 @@ render();
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
-  if(dOpen('qmore'))$('#qMore').open=true;abImport();if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
+  if(dOpen('qmore'))$('#qMore').open=true;abImport();
+  setTimeout(()=>cloudSync(),1200);setInterval(()=>{if(!document.hidden)cloudSync()},180000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)cloudSync()});addEventListener('online',()=>cloudSync());if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
   if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
