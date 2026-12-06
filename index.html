@@ -357,18 +357,22 @@ function homesFL(m){let inc=0,fix=0;for(const H of homes()){const hm=homeMonth(H
 function famPlan(){const F=famCfg();if(!F.on)return null;const{td,ps,pe,daysLeft}=famPeriod(),me=myFL();
   const ppl=[{n:ME.name,me:true,inc:me.inc,fix:me.fix,sp:me.sp,u:Date.now()}];
   for(const[n,x]of Object.entries(S.peers||{}))if(n!==ME.name&&x.fl)ppl.push({n,inc:+x.fl.inc||0,fix:+x.fl.fix||0,sp:x.fl.sp||{},u:x.u||0});
-  const hm=homesFL(mk(ps)),pInc=sum(ppl,x=>x.inc),inc=pInc+hm.inc,fix=sum(ppl,x=>x.fix)+hm.fix,M=r2(inc-fix),n=ppl.length;
+  const hm=homesFL(mk(ps)),pInc=sum(ppl,x=>x.inc),inc=pInc+hm.inc,fix=sum(ppl,x=>x.fix)+hm.fix,Mfull=r2(inc-fix),n=ppl.length;
+  // Облік почався посеред періоду: рахуємо сімейні гроші лише за дні, коли його вели (інакше весь «невитрачений» бюджет ляже на останні дні)
+  let ts=[...allTx().map(t=>t.d),...ppl.filter(x=>!x.me).flatMap(x=>Object.keys(x.sp))].sort()[0]||ps;if(ts<ps)ts=ps;if(ts>td)ts=td;
+  const plen=Math.max(1,diff(ps,pe)),part=Math.min(1,Math.max(1,diff(ts,pe))/plen),M=r2(Mfull*part);
   const cp=x=>{const P=F.pct||{};if(P[x.n]!=null)return(+P[x.n]||0)/100;const o=ppl.find(y=>y!==x);return o&&P[o.n]!=null?1-(+P[o.n]||0)/100:1/n};
   for(const x of ppl){x.spent=r2(sum(Object.entries(x.sp).filter(([d])=>d>=ps&&d<td),([,v])=>v));x.today=r2(+x.sp[td]||0);
     x.pct=F.split==='inc'?(pInc>0?x.inc/pInc:1/n):F.split==='custom'&&n===2?cp(x):1/n;
     x.alloc=r2(M*x.pct);x.daily=(x.alloc-x.spent)/daysLeft;x.left=x.daily-x.today}
   const spent=sum(ppl,x=>x.spent),tdy=sum(ppl,x=>x.today),daily=(M-spent)/daysLeft;
-  return{mode:F.mode,ps,pe,daysLeft,inc,fix,hm,M,ppl,me:ppl[0],spent,today:tdy,daily,left:daily-tdy}}
+  return{mode:F.mode,ps,pe,daysLeft,inc,fix,hm,M,Mfull,ts,plen,part,ppl,me:ppl[0],spent,today:tdy,daily,left:daily-tdy}}
 function famSub(F,P){const me=F.me,end=fd(addDays(F.pe,-1)),stale=F.ppl.filter(x=>!x.me&&Date.now()-x.u>864e5).map(x=>h(x.n));
   const who=F.ppl.map(x=>`${h(x.n)}${x.me?' (ви)':''} ${fmt(x.today)}`).join(' · ');
   let s=F.mode==='pot'
     ?`<div class="sub">Сімейний ліміт <b>${fmt(Math.max(0,F.daily))}</b> на день · до ${end} (${F.daysLeft} дн.)</div>${F.ppl.length>1?`<div class="sub">Сьогодні витрачено: ${who}</div>`:''}`
     :`<div class="sub">${me.alloc-me.spent-me.today<0?`<b>Вашу частку перевищено на ${fmt(me.spent+me.today-me.alloc)}</b>`:`Ваша частка ${Math.round(me.pct*100)}%: лишилось <b>${fmt(me.alloc-me.spent-me.today)}</b> до ${end} · ${fmt(Math.max(0,me.daily))} на день`}</div>`;
+  {const free=P.liquid-P.planned,L=F.mode==='pot'?F.left:me.left;if(L>free+0.5)s+=`<div class="sub">Але вільних грошей на ваших рахунках зараз ${fmt(Math.max(0,free))}${P.planned?' (після резерву на платежі)':''}.</div>`}
   if(F.ppl.length<2)s+='<div class="sub">Дані другого телефона з’являться після синхронізації.</div>';
   if(stale.length)s+=`<div class="sub">Дані «${stale.join('», «')}» старші за добу: відкрийте застосунок на тому телефоні.</div>`;
   if(F.inc<=0)s+='<div class="sub">Додайте очікувані доходи в «Ще» → «Доходи й регулярні платежі».</div>';
@@ -385,7 +389,7 @@ function famSetHTML(){const F=famCfg(),FP=famPlan()||(F.on=true,(()=>{const r=fa
   ${FP.ppl.map(x=>`<tr><td>${h(x.n)}</td><td class="n pos">${fmt(x.inc)}</td><td class="n">${fmt(x.fix)}</td>${F.mode==='pot'?'':`<td class="n">${Math.round(x.pct*100)}% · ${fmt(x.alloc)}</td>`}<td class="n">${fmt(x.spent+x.today)}</td></tr>`).join('')}
   ${FP.hm.inc||FP.hm.fix?`<tr><td>Житло</td><td class="n pos">${fmt(FP.hm.inc)}</td><td class="n">${fmt(FP.hm.fix)}</td>${F.mode==='pot'?'':'<td></td>'}<td></td></tr>`:''}
   <tr><td><b>Сімейні гроші</b></td><td class="n" colspan="${F.mode==='pot'?2:3}"><b>${fmt(FP.M)}</b></td><td class="n"><b>${fmt(FP.spent+FP.today)}</b></td></tr></tbody></table></div>
-  <p class="hint" style="margin:6px 0 0">Період ${fd(FP.ps)} — ${fd(addDays(FP.pe,-1))}. Доходи й платежі — з «Доходи й регулярні платежі» кожного телефона, житло — з вкладки «Житло». Витрати — звичайні записи-витрати (без регулярних платежів, переказів у сім’ї й погашення кредитів).${two?'':' Другий телефон з’явиться в таблиці після синхронізації.'}</p></div>`}
+  <p class="hint" style="margin:6px 0 0">Період ${fd(FP.ps)} — ${fd(addDays(FP.pe,-1))}.${FP.part<1?` <b>Облік у цьому періоді почався ${fd(FP.ts)}</b>, тож враховано ${diff(FP.ts,FP.pe)} з ${FP.plen} днів: ${fmt(FP.M)} з ${fmt(FP.Mfull)}. З наступного періоду — повна сума.`:''} Доходи й платежі — з «Доходи й регулярні платежі» кожного телефона, житло — з вкладки «Житло». Витрати — звичайні записи-витрати (без регулярних платежів, переказів у сім’ї й погашення кредитів).${two?'':' Другий телефон з’явиться в таблиці після синхронізації.'}</p></div>`}
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.fl;if(!k)return;const F=famCfg();
   if(k==='on')F.on=e.target.checked;else if(k==='pct'){const v=Math.min(100,Math.max(0,num(e.target.value)));F.pct={[ME.name]:v}}else F[k]=k==='day'?+e.target.value:e.target.value;
   F.u=Date.now();saveCfg('fam');render()});
