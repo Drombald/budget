@@ -1525,21 +1525,22 @@ async function cloudSync(force){if(!cloudOn()||CS.busy||!loaded)return;if(!navig
 function famCode(){return 'BF1:'+FAM.r+'.'+FAM.k}
 function famCodeModal(first){modal('Код сім’ї',`<p style="margin:0">${first?'Автосинхронізацію увімкнено на цьому телефоні. ':''}На <b>другому телефоні</b>: «Ще» → «Цей телефон і синхронізація» → <span class="k">Ввести код сім’ї</span> і наведіть камеру на цей код.</p>
   ${qrHTML(famCode())}<details><summary>Камера не працює? Код текстом</summary><p class="hint">Код — це ключ до ваших спільних даних. Передавайте його лише другому телефону сім’ї.</p><div class="btns"><button class="btn" type="button" data-a="famCopy">Копіювати код</button></div></details>
-  <p class="hint">Або просто синхронізуйте телефони один раз через Wi-Fi: код передасться сам.</p>`,[{t:'Готово',c:'pri',f:()=>{close();render()}}])}
+  <p class="hint">Або просто синхронізуйте телефони один раз через Wi-Fi: код передасться сам.</p>
+  <p class="hint"><b>Код показується на обох телефонах?</b> Тоді на одному з них натисніть «Сканувати код іншого телефона».</p>`,[{t:'Сканувати код іншого телефона',f:()=>{close();render();famJoin()}},{t:'Готово',c:'pri',f:()=>{close();render()}}])}
 async function famJoin(){modal('Ввести код сім’ї','<div id="sy"></div>',[]);SY={};
   syStep(`<p>Наведіть камеру на код сім’ї на іншому телефоні.</p><video id="syV" playsinline muted autoplay></video>
   <details><summary>Камера не працює? Вставити код текстом</summary><textarea id="syIn" placeholder="BF1:…"></textarea><div class="btns"><button class="btn" type="button" id="syUse">Використати код</button></div></details>`);
   const use=c=>{c=String(c).trim();const m=/^BF1:([A-Za-z0-9_-]{16,})\.([A-Za-z0-9+/=]{40,})$/.exec(c);if(!m)return toast('Це не код сім’ї');
-    syncStop();FAM=null;FK=null;famAdopt({r:m[1],k:m[2]});close();render();toast('Автосинхронізацію увімкнено')};
+    syncStop();if(FAM&&FAM.r!==m[1]){fsDel('dev');fsDel('vault')}FAM=null;FK=null;famAdopt({r:m[1],k:m[2]});close();render();toast('Автосинхронізацію увімкнено')};
   $('#syUse').onclick=()=>use($('#syIn').value);
-  try{SY.stream=await cam();scanLoop($('#syV'),use,/^BF1:/)}catch(e){const v=$('#syV');if(v)v.replaceWith(Object.assign(document.createElement('p'),{className:'hint',textContent:'Камера недоступна: вставте код текстом нижче.'}))}}
+  try{SY.stream=await cam();scanLoop($('#syV'),use,/^BF1:/)}catch(e){const v=$('#syV');if(v)v.replaceWith(Object.assign(document.createElement('p'),{className:'hint',textContent:'Камера недоступна: вставте код текстом нижче.'}));const dd=$('#sy details');if(dd)dd.open=true}}
 function cloudHTML(){if(!FBON)return '';
   if(!FAM||!FAM.on)return `<h3 style="margin:14px 0 4px">Автосинхронізація</h3><p class="hint" style="margin:0">Телефони обмінюються даними самі, через інтернет, без зустрічі і QR щоразу. Дані шифруються ключем, який є лише на ваших двох телефонах: сервер Google бачить тільки шифр.</p>
   <div class="btns"><button class="btn pri" data-a="cloudNew">Увімкнути автосинхронізацію</button><button class="btn" data-a="famJoin">Ввести код сім’ї</button></div>`;
   const tm=x=>x?(ds(new Date(x))===today()?'сьогодні о ':fd(ds(new Date(x)))+' о ')+new Date(x).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'}):'ще не було';
   return `<h3 style="margin:14px 0 4px">Автосинхронізація <span class="pos">увімкнена</span></h3>
   <p class="hint" style="margin:0">Останній обмін: ${tm(CS.ok)}. ${CS.peer?`Дані «${h(CS.peer)}» від ${tm(CS.pu)}.`:'Другий телефон ще не підключився: відкрийте на ньому «Ввести код сім’ї».'}${CS.err?`<br><span class="neg">${h(CS.err)}</span>`:''}</p>
-  <div class="btns"><button class="btn pri" data-a="cloudNow">Синхронізувати зараз</button><button class="btn" data-a="famShow">Код сім’ї</button><button class="btn dng" data-a="cloudOff">Від’єднати</button></div>`}
+  <div class="btns"><button class="btn pri" data-a="cloudNow">Синхронізувати зараз</button><button class="btn" data-a="famShow">Показати код сім’ї</button><button class="btn" data-a="famJoin">Сканувати код іншого телефона</button><button class="btn dng" data-a="cloudOff">Від’єднати</button></div>`}
 /* ---------- перекази в сім’ї: підтвердження другою стороною ---------- */
 // При синхронізації кожен телефон передає свої записи «Переказ у сім’ї» за 60 днів: лише id, тип, суму і дату.
 function myFT(){const from=addDays(today(),-60);
