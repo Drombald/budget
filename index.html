@@ -410,9 +410,27 @@ function famSetHTML(){const F=famCfg(),on=F.on;F.on=true;const FP=famPlan();F.on
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.fl;if(!k)return;const F=famCfg();
   if(k==='on')F.on=e.target.checked;else if(k==='pct'){const v=Math.min(100,Math.max(0,num(e.target.value)));F.pct={[ME.name]:v}}else F[k]=k==='day'?+e.target.value:e.target.value;
   F.u=Date.now();saveCfg('fam');render()});
-function interest(a){const r=(+a.rate||0)/100,d=debt(a),month=d*r;let retro=0;
+// Щоденне нарахування відсотків, як у банку: за кожен день — борг за добу × місячна ставка ÷ днів у місяці.
+// Борг за добу: найбільший протягом доби (за замовчуванням) або на кінець доби — налаштування картки «intBase».
+// Період: від дня після останнього записаного нарахування (або з 1 числа) до наступного нарахування (та сама дата наступного місяця або кінець місяця).
+let ACCR={};
+function accrue(a){if(ACCR[a.id])return ACCR[a.id];const td=today(),r=(+a.rate||0)/100,fx=a.type==='fx';
+  const isInt=t=>t.t==='e'&&t.acc===a.id&&t.c===FEE&&!t.fee;
+  const eff=t=>t.t==='i'||(t.t==='x'&&t.to===a.id)?t.a:-t.a;
+  const all=allTx().filter(t=>t.acc===a.id||t.to===a.id).sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:(x.u||0)-(y.u||0));
+  const last=all.filter(t=>isInt(t)&&t.d<=td).pop();
+  let from=last?addDays(last.d,1):mk(td)+'-01';if(from<addDays(td,-62))from=addDays(td,-62);
+  let next;if(last){const dd=+last.d.slice(8);next=dayIn(addM(mk(last.d),1),dd);while(next<=td)next=dayIn(addM(mk(next),1),dd)}else next=dayIn(mk(td),31);
+  let bal=+a.init||0;for(const t of all)if(t.d<from)bal+=eff(t);
+  const byDay={};for(const t of all)if(t.d>=from&&t.d<=td)(byDay[t.d]=byDay[t.d]||[]).push(t);
+  const days=[],end=a.intBase==='end';let acc=0;
+  for(let d=from;d<=td;d=addDays(d,1)){let mx=-bal;for(const t of byDay[d]||[]){bal+=eff(t);if(!isInt(t))mx=Math.max(mx,-bal)}
+    const base=Math.max(0,end?-bal:mx),dm=dim(mk(d)),i=base*r/dm;acc+=i;days.push({d,base,i,dm,n:(byDay[d]||[]).length})}
+  const cur=Math.max(0,-bal);let rem=0,remN=0;for(let d=addDays(td,1);d<=next;d=addDays(d,1)){rem+=cur*r/dim(mk(d));remN++}
+  return ACCR[a.id]={from,next,days,acc:r2(acc),rem:r2(rem),remN,proj:r2(acc+rem),cur,last,r}}
+function interest(a){const r=(+a.rate||0)/100,d=debt(a),A=accrue(a),month=A?A.proj:d*r;let retro=0;
   if(a.retro&&a.payBy&&!noGrace(a)){const from=addDays(a.payBy,-(+a.grace||62));for(const t of allTx())if(t.t==='e'&&t.acc===a.id&&t.d>from&&t.d<=today())retro+=t.a*r/30*Math.max(0,diff(t.d,a.payBy))}
-  return{month,retro}}
+  return{month,retro,A}}
 function payoff(d,r,pay){let m=0,tot=0;while(d>0.5&&m<600){const i=d*r;tot+=i;d+=i;const p=typeof pay==='function'?pay(d):pay;if(p<=i+0.01)return null;d-=Math.min(p,d);m++}return m>=600?null:{m,tot}}
 
 /* ---------- валюта: оренда в $ / € і курси банків ---------- */
@@ -896,7 +914,7 @@ function adviceHTML(){const v=advice();if(!v)return '';const best=Math.max(v.A,v
 function ccTotalsHTML(){const cc=credits().filter(a=>debt(a)>0),lp=sum(loans(),L=>{const c=loanCalc(L);return c.next&&c.next.d&&mk(c.next.d)===mk(today())?c.next.a:0});if(!cc.length&&!lp)return '';
   const it=sum(cc,a=>interest(a).month),mp=sum(cc,a=>{const d=debt(a);return Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0))});
   const gp=cc.filter(a=>a.payBy&&a.payBy>=today()).sort((x,y)=>x.payBy<y.payBy?-1:1)[0];
-  return det('cctot','Підсумки по кредитках'+`<small>обов’язкові ${fmt(mp+lp)}</small>`,`<table><tbody><tr><td>Відсотки за місяць, якщо не погасити</td><td class="n neg">~${xv(fmt(it),()=>({T:'Відсотки за місяць',R:[...cc.map(a=>[a.name,XF(interest(a).month),'борг '+XF(debt(a))+' × '+(+a.rate||0)+'%']),['= Разом',XF(it),'','b']]}))}</td></tr>
+  return det('cctot','Підсумки по кредитках'+`<small>обов’язкові ${fmt(mp+lp)}</small>`,`<table><tbody><tr><td>Відсотки за поточний період, прогноз</td><td class="n neg">~${xv(fmt(it),()=>({T:'Відсотки за період',R:[...cc.map(a=>{const A=accrue(a);return[a.name,XF(interest(a).month),A?'нараховано '+XF(A.acc)+' з '+fd(A.from)+' + ще ~'+XF(A.rem)+' до '+fd(A.next):'']}),['= Разом',XF(it),'','b']],N:'По кожній картці: щоденне нарахування від боргу за добу до наступного списання.'}))}</td></tr>
   <tr><td>Обов’язкові платежі по кредитках</td><td class="n">${xv(fmt(mp),()=>({T:'Обов’язкові платежі',R:[...cc.map(a=>{const d=debt(a);return[a.name,XF(Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0))),'борг '+XF(d)+' × '+(+a.minPct||0)+'%, не менше '+XF(Math.min(d,+a.minAbs||0))]}),['= Разом',XF(mp),'','b']]}))}</td></tr>${lp?`<tr><td>Розстрочки й позики цього місяця</td><td class="n">${fmt(lp)}</td></tr>`:''}${gp?`<tr><td>Найближчий кінець пільгового періоду</td><td class="n">${h(gp.name)}, ${fd(gp.payBy)}</td></tr>`:''}</tbody></table>`)}
 function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
   return L.map(a=>`<div class="box" style="border-left:4px solid var(--yel)"><b>${h(a.name)}: схоже, ${h(a.sug.why)}</b><p class="hint" style="margin:4px 0 0">Нове правило: ${h(ruleText({fee:a.sug.fee}))}. Зараз: ${h(ruleText(a))}.</p>
@@ -1148,8 +1166,12 @@ V.cards=()=>{const cc=byStar(credits()).map((a,i)=>({a,i,s:ccState(a)})).sort((x
     ${d&&dl>0?`<tr><td>Щоб встигнути, відкладайте</td><td class="n"><b>${fmt(d/dl)} на день</b></td></tr>`:''}
     <tr><td>Ставка</td><td class="n">${+a.rate||0}% на місяць (~${Math.round((+a.rate||0)*12)}% річних)${srcTag(a.rateSrc)}</td></tr>
     <tr><td>Комісія за зняття й перекази</td><td class="n">${h(ruleText(a))}${srcTag(a.feeSrc)}</td></tr>
-    <tr><td>${noGrace(a)?'Відсотки за місяць':'Якщо не встигнути: відсотки за місяць'}</td><td class="n neg">~${xv(fmt(it.month),()=>({T:'Відсотки за місяць: '+a.name,R:[['Борг',XF(d),''],['× Ставка',(+a.rate||0)+'% на місяць',srcTag(a.rateSrc).replace(/<[^>]+>/g,'')||'з налаштувань картки'],['= Відсотки',XF(it.month),'','b']],N:'Приблизно: банк рахує по днях від залишку боргу.'}))}</td></tr>
-    ${a.retro&&!noGrace(a)?`<tr><td>Плюс заднім числом з дати покупок</td><td class="n neg">~${xv(fmt(it.retro),()=>{const r=(+a.rate||0)/100,from=addDays(a.payBy,-(+a.grace||62)),L=allTx().filter(t=>t.t==='e'&&t.acc===a.id&&t.d>from&&t.d<=today());
+    ${(()=>{const A=it.A,dX=()=>({T:'Нараховано по днях: '+a.name,R:[...A.days.slice().reverse().map(x=>[fd(x.d)+(x.n?' · '+x.n+' зап.':''),XF(x.i),'борг '+(a.intBase==='end'?'на кінець доби ':'найбільший за добу ')+XF(x.base)+' × '+(+a.rate||0)+'% ÷ '+x.dm]),['= Нараховано',XF(A.acc),A.days.length+' дн. з '+fd(A.from),'b']],N:'Так рахує банк: щодня від боргу за добу, а списує раз на період. Період починається після останнього записаного нарахування'+(A.last?' ('+fd(A.last.d)+')':' (записів ще немає, тому з 1 числа)')+'.'}),
+      grace=!noGrace(a)&&a.payBy&&a.payBy>=today();
+      return `<tr><td>${grace?'Якщо не встигнути: нараховано б':'Нараховано відсотків'} з ${fd(A.from)} (${A.days.length} дн.)</td><td class="n neg">${xv(fmt(A.acc,2),dX)}</td></tr>
+    <tr><td>До ${fd(A.next)} ще ~ (${A.remN} дн. від боргу ${fmt(A.cur)})</td><td class="n neg">~${xv(fmt(A.rem,2),()=>({T:'Ще нарахується: '+a.name,R:[['Борг зараз',XF(A.cur),''],['× Ставка на день',(+a.rate||0)+'% ÷ днів у місяці',''],['× Днів до нарахування',String(A.remN),'з '+fd(addDays(today(),1))+' до '+fd(A.next)],['= Ще нарахується',XF(A.rem),'якщо борг не зміниться','b']]}))}</td></tr>
+    <tr><td><b>Відсотки за період, прогноз</b><div class="hint" style="margin:0">спише банк ~${fd(A.next)}; якщо дата інша — запишіть відсотки в день списання, і період підлаштується</div></td><td class="n neg"><b>~${xv(fmt(A.proj,2),()=>({T:'Відсотки за період: '+a.name,R:[['Уже нараховано',XF(A.acc),A.days.length+' дн. з '+fd(A.from)],['+ Ще нарахується',XF(A.rem),A.remN+' дн. до '+fd(A.next)],['= За період',XF(A.proj),'','b']]}))}</b></td></tr>`})()}
+    ${a.retro&&!noGrace(a)&&a.payBy?`<tr><td>Плюс заднім числом з дати покупок</td><td class="n neg">~${xv(fmt(it.retro),()=>{const r=(+a.rate||0)/100,from=addDays(a.payBy,-(+a.grace||62)),L=allTx().filter(t=>t.t==='e'&&t.acc===a.id&&t.d>from&&t.d<=today());
       return{T:'Відсотки заднім числом: '+a.name,R:[...L.slice(0,40).map(t=>[(t.c||'')+(t.n?' · '+t.n:''),XF(t.a*r/30*Math.max(0,diff(t.d,a.payBy))),XF(t.a)+' × '+(+a.rate||0)+'% ÷ 30 × '+Math.max(0,diff(t.d,a.payBy))+' дн. (з '+fd(t.d)+' до '+fd(a.payBy)+')']),['= Разом',XF(it.retro),'','b']],N:'Якщо не погасити борг до кінця пільгового періоду, деякі банки нараховують відсотки на кожну покупку з дня покупки.'}})}</td></tr>`:''}
     <tr><td>Мінімальний платіж</td><td class="n">${xv(fmt(minP),()=>({T:'Мінімальний платіж: '+a.name,R:[['Борг × '+(+a.minPct||0)+'%',XF(d*(+a.minPct||0)/100),''],['Не менше ніж',XF(Math.min(d,+a.minAbs||0)),'мінімальна сума банку (або весь борг, якщо він менший)'],['= Мінімальний платіж',XF(minP),'більше з двох','b']]}))}${srcTag(a.minSrc)}</td></tr>
     <tr><td>Якщо платити лише мінімум</td><td class="n">${!d?'—':po?po.m+' міс., переплата ~'+fmt(po.tot):'борг не зменшується'}</td></tr>
@@ -1349,6 +1371,7 @@ function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:type==='fx'?'Гот
   <div id="ccF" class="mb" style="margin:0">
    <label class="f">Кредитний ліміт, ₴<input id="aL" inputmode="decimal" value="${h(a.limit||'')}"></label>
    <label class="f">Ставка, % на місяць<input id="aR" inputmode="decimal" value="${h(a.rate)}"></label>
+   ${a.type==='credit'?`<label class="f">Відсотки за день рахуються від<select id="aIB">${opt([['max','найбільшого боргу за добу'],['end','боргу на кінець доби']],a.intBase||'max')}</select></label>`:''}
    <label class="f">Пільговий період, днів (0 — немає)<input id="aG" inputmode="numeric" value="${h(a.grace)}"></label>
    <label class="f" id="aPw"${noGrace(a)?' hidden':''}>Кінець поточного пільгового періоду (до якої дати погасити)<input id="aP" type="date" value="${h(a.payBy||'')}"></label>
    <label class="f">Мінімальний платіж, % від боргу<input id="aM" inputmode="decimal" value="${h(a.minPct)}"></label>
@@ -1365,7 +1388,7 @@ function accModal(a,type){const isNew=!a;a=a||{id:uid(),name:type==='fx'?'Гот
   [{t:'Зберегти',c:'pri',sub:1,f:()=>{const n={...a,name:fv('aN').trim()||'Рахунок',type:fv('aT'),bank:fv('aB')};if(n.type==='fx')n.cur=fv('aCur');else delete n.cur;const i=num(fv('aI'));n.init=n.type==='credit'?-Math.abs(i):i;
      if(n.type==='credit'){const L=num(fv('aL')),R=num(fv('aR')),M=num(fv('aM'));
        if(L!==(+a.limit||0))n.limitSrc=null;if(R!==(+a.rate||0))n.rateSrc=$('#aR').dataset.pre===String(R)?'preset':null;if(M!==(+a.minPct||0))n.minSrc=$('#aM').dataset.pre===String(M)?'preset':null;
-       Object.assign(n,{limit:L,rate:R,payBy:fv('aG').trim()!==''&&num(fv('aG'))===0?'':fv('aP'),grace:fv('aG').trim()===''?62:num(fv('aG')),minPct:M,minAbs:num(fv('aMa')),retro:$('#aRt').checked})}
+       Object.assign(n,{limit:L,rate:R,payBy:fv('aG').trim()!==''&&num(fv('aG'))===0?'':fv('aP'),grace:fv('aG').trim()===''?62:num(fv('aG')),minPct:M,minAbs:num(fv('aMa')),retro:$('#aRt').checked,intBase:fv('aIB')||'max'})}
      if(n.type!=='cash'&&n.type!=='fx'){const nf0=fv('aFp').trim()===''?null:{pct:num(fv('aFp')),fix:num(fv('aFf')),min:num(fv('aFm')),mode:fv('aFo'),free:num(fv('aFr')),cashOnly:$('#aFc').checked};
        if(JSON.stringify(nf0)!==JSON.stringify(a.fee?fr(a):null)){n.fee=nf0;n.feeSrc=nf0&&$('#aFp').dataset.pre===JSON.stringify(nf0)?'preset':null;delete n.sug}
        n.cb=num(fv('aCb'))||0;n.dep=num(fv('aDp'))||0}
@@ -1417,7 +1440,7 @@ const A={
     if(a.payBy&&a.payBy>td)return toast('Поточний період триває до '+fd(a.payBy)+'. Змінити дату можна в «Налаштування».');
     if(!a.payBy)a.payBy=addDays(td,+a.grace||62);else{const d=pd(a.payBy);while(ds(d)<=td)d.setMonth(d.getMonth()+1);a.payBy=ds(d)}
     a.u=Date.now();saveCfg();render();toast('Новий пільговий період до '+fd(a.payBy))},
-  ccInt:b=>{const a=acc(b.dataset.id);txModal({id:uid(),t:'e',a:Math.round(interest(a).month*100)/100||'',c:'Відсотки і комісії',acc:a.id,d:today(),n:'Відсотки '+a.name},true)},
+  ccInt:b=>{const a=acc(b.dataset.id),A=accrue(a);txModal({id:uid(),t:'e',a:A&&A.acc?A.acc:(Math.round(interest(a).month*100)/100||''),c:'Відсотки і комісії',acc:a.id,d:today(),n:'Відсотки '+a.name},true)},
   mSave:()=>{const H=home(uh);if(!H)return;saveRec(H);render();toast('Збережено')},
   mDel:b=>confirmBtn(b,()=>{S.meters=S.meters.filter(x=>!(x.h===uh&&x.m===um));S.dead['m:'+uh+'|'+um]=Date.now();saveMeters();render()}),
   hSel:b=>{uh=b.dataset.id;LS.set('uh',uh);render()},
@@ -1497,7 +1520,7 @@ document.addEventListener('change',e=>{if(['hm','ht','hc','ha','hw'].includes(e.
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!busyInput())render()},250));
 function busyInput(){const a=document.activeElement;return a&&a.matches('#view input,#view textarea,#view select')||!$('#mdl').hidden}
 let lastTab=null;
-function render(){pending=false;BAL=calcBal();XR={};XN=0;document.body.classList.toggle('dev',DEVM());SIMC={};MULTI=people().some(x=>x!==ME.name);status();const tab=TABS.includes(location.hash.slice(1))?location.hash.slice(1):'today';
+function render(){pending=false;BAL=calcBal();XR={};XN=0;ACCR={};document.body.classList.toggle('dev',DEVM());SIMC={};MULTI=people().some(x=>x!==ME.name);status();const tab=TABS.includes(location.hash.slice(1))?location.hash.slice(1):'today';
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===tab));
   $('#top').hidden=$('#qa').hidden=tab!=='today';
   if(tab==='today'){renderTop();renderQA()}
