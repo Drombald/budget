@@ -185,7 +185,7 @@ table.xp td{vertical-align:top}table.xp td.n{white-space:nowrap}table.xp .hint{m
     <details class="dt lite" id="qMore" data-k="qmore"><summary>Більше: дата, коментар, комісія <small id="qMoreS"></small></summary><div class="dtb"><div class="grid" style="margin-top:4px">
       <label class="f">Дата<input id="qDate" type="date"></label>
       <label class="f">Коментар<input id="qNote" list="qNotes" autocomplete="off" placeholder="необов’язково"></label>
-      <label class="f" id="qFeeW">Комісія, ₴<input id="qFee" inputmode="decimal" autocomplete="off" placeholder="необов’язково"><span class="hint" id="qFeeH" style="margin:0;font-weight:400"></span></label>
+      <label class="f" id="qFeeW">Комісія, ₴<input id="qFee" inputmode="decimal" autocomplete="off" placeholder="0 — без комісії"><span class="hint" id="qFeeH" style="margin:0;font-weight:400"></span></label>
     </div></div></details><div>
     </div>
     <datalist id="qNotes"></datalist>
@@ -661,7 +661,7 @@ function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
 const FEE='Відсотки і комісії';
 function feeTx(t,fee){return{id:uid(),t:'e',a:Math.round(fee*100)/100,c:FEE,acc:t.acc,d:t.d,
   n:'Комісія: '+(t.t==='x'?accName(t.acc)+' → '+accName(t.to):(t.n||t.c||'')),fee:t.id}}
-function addWithFee(t,fee,man){if(man&&t.t==='x'&&t.to)learnRoute(t,fee||0);if(man&&t.t!=='i'&&(fee>0||t.t!=='x'))recordObs(acc(t.acc),t,fee||0);
+function addWithFee(t,fee,man){if(t.t==='x'&&t.to)learnRoute(t,fee||0);if(t.t!=='i'&&fee>0)recordObs(acc(t.acc),t,fee);
   if(!(fee>0)||t.t==='i')return addTx(t);
   if(!S.cfg.exp.includes(FEE))S.cfg.exp=[...S.cfg.exp,FEE];
   const f=feeTx(t,fee);addTx(t,true);addTx(f,true);render();
@@ -941,10 +941,11 @@ function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
   return L.map(a=>`<div class="box" style="border-left:4px solid var(--yel)"><b>${h(a.name)}: схоже, ${h(a.sug.why)}</b><p class="hint" style="margin:4px 0 0">Нове правило: ${h(ruleText({fee:a.sug.fee}))}. Зараз: ${h(ruleText(a))}.</p>
   <div class="btns"><button class="btn sm pri" data-a="sugOk" data-id="${h(a.id)}">Оновити правило</button><button class="btn sm" data-a="sugNo" data-id="${h(a.id)}">Ні</button></div></div>`).join('')}
 // Підказка комісії у формах: заповнюється сама, доки ви не змінили поле вручну
+// Поле «Комісія»: порожнє = комісії не було. Застосунок лише підказує, скільки банк імовірно візьме.
 function feeHint(accId,amount,type,cat,inp,hint,to){if(!inp)return;const a=acc(accId),on=type==='x'||(type==='e'&&cat===FT);
-  const r=on?feeCalc(a,amount,null,null,type==='x'?to:null):null;if(hint)hint.textContent=r?(r.fee?'Авто: '+fmt(r.fee,r.fee%1?2:0)+' · '+r.desc:'Авто: без комісії · '+r.desc):(on&&a&&!a.fee&&a.type!=='cash'?'Правило комісії для цієї картки ще невідоме: впишіть комісію банку, і застосунок його вивчить.':'');
-  if(hint&&type==='x'&&to)hint.textContent+=(hint.textContent?' ':'')+'Якщо банк взяв іншу комісію, впишіть її (або 0): застосунок запам’ятає для цієї пари рахунків.';
-  if(inp.dataset.man!=='1')inp.value=r&&r.fee?r.fee:''}
+  const r=on?feeCalc(a,amount,null,null,type==='x'?to:null):null;inp.dataset.pred=r&&r.fee?r.fee:'';
+  inp.placeholder=r&&r.fee?'ймовірно '+nf(r.fee):'0 — без комісії';
+  if(hint)hint.textContent=on&&r&&r.fee?`Банк імовірно візьме ${fmt(r.fee,r.fee%1?2:0)} (${r.desc}). Якщо взяв — впишіть.`:''}
 /* ---------- етап 2: розстрочки та позики (лише на цьому телефоні) ---------- */
 const loans=()=>S.cfg.loans||(S.cfg.loans=[]);
 const LFT={none:'Без комісії',once:'Разова при оформленні',monthly:'Щомісячна фіксована',interest:'Відсотки на залишок (% на місяць)'};
@@ -1077,10 +1078,9 @@ function quickAdd(cat){const fs=fxSide(qType,$('#qAcc').value,$('#qTo').value),f
   if(fs){const fa=fa0>0?fa0:(fr0>0?a/fr0:0);if(fa>0){t.fa=r2(fa);t.rate=r2(a/fa)}$('#qFa').value='';$('#qFr').value='';['qFr','qFa','qAmt'].forEach(k=>$('#'+k).dataset.man='')}
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
   const fi=$('#qFee'),man=fi.dataset.man==='1';let fee=num(fi.value);
-  if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d),null,t.to);fee=r?r.fee:0}
   guardTx(t,fee,null,t=>{LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';fi.value='';fi.dataset.man='';$('#qFeeH').textContent='';qCat=null;addWithFee(t,fee,man);$('#qAmt').focus()},()=>$('#qAmt').focus())}
 const qFeeUpd=()=>{feeHint($('#qAcc').value,num($('#qAmt').value),qType,null,$('#qFee'),$('#qFeeH'),$('#qTo').value);qMoreUpd()};
-function qMoreUpd(){const p=[],d=$('#qDate').value,f=num($('#qFee').value),n=$('#qNote').value.trim();if(d&&d!==today())p.push(fd(d));if(n)p.push('коментар');if(f)p.push('комісія '+fmt(f,f%1?2:0));$('#qMoreS').textContent=p.join(' · ')}
+function qMoreUpd(){const p=[],d=$('#qDate').value,f=num($('#qFee').value),n=$('#qNote').value.trim();if(d&&d!==today())p.push(fd(d));if(n)p.push('коментар');if(f)p.push('комісія '+fmt(f,f%1?2:0));else if(+$('#qFee').dataset.pred&&!$('#qFeeW').hidden)p.push('без комісії (імовірно '+fmt(+$('#qFee').dataset.pred)+' — впишіть, якщо була)');$('#qMoreS').textContent=p.join(' · ')}
 document.addEventListener('input',e=>{if(['qDate','qNote','qFee'].includes(e.target.id))qMoreUpd();if(e.target.id==='aG'&&$('#aPw'))$('#aPw').hidden=e.target.value.trim()!==''&&num(e.target.value)===0});
 document.addEventListener('change',e=>{if(e.target.id==='qDate')qMoreUpd()});
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='qFee')e.target.dataset.man=e.target.value.trim()===''?'':'1';
@@ -1375,7 +1375,7 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
      const n={...t,t:fv('eT'),a:Math.round(a*100)/100,acc:fv('eAc'),d:fv('eD')||today(),n:fv('eN').trim()};
      if(n.t==='x'){n.to=fv('eTo');delete n.c;if(n.to===n.acc)return toast('Оберіть різні рахунки')}else{n.c=fv('eC');delete n.to}
      if(fxSide(n.t,n.acc,n.to)){const F=num(fv('eFa'))||(num(fv('eFr'))?n.a/num(fv('eFr')):0);if(F>0){n.fa=r2(F);n.rate=r2(n.a/F)}}else{delete n.fa;delete n.rate}
-     const ef=$('#eF'),man=!!ef&&ef.dataset.man==='1';let fee=num(fv('eF'));if(isNew&&!man&&isOut(n)){const r=feeCalc(acc(n.acc),n.a,mk(n.d),null,n.to);fee=r?r.fee:0}
+     const ef=$('#eF'),man=!!ef&&ef.dataset.man==='1';let fee=num(fv('eF'));
      close();window.__eFeeUpd=null;guardTx(n,isNew?fee:0,isNew?null:t,n=>{if(isNew){addWithFee(n,fee,man)}else{putTx(t,n);syncFees(n,null,fee);render();toast('Збережено')}},()=>txModal(isNew?n:{...n,id:t.id},isNew))}},
    ...(isNew?[]:[{t:'Видалити',c:'dng',f:()=>{const F=feesOf(t.id);close();delTx(t);F.forEach(delTx);render();toast(F.length?'Запис і комісію видалено':'Запис видалено',()=>{for(const x of [t,...F]){x.u=Date.now();const m=mk(x.d);(S.months[m]=S.months[m]||[]).push(x);saveMonth(m)}render()})}}])]);
   const sync=()=>{const ty=fv('eT');$('#eCw').hidden=ty==='x';$('#eTw').hidden=ty!=='x';$('#eC').innerHTML=catOpts(ty);if($('#eFw'))$('#eFw').hidden=ty==='i'};
