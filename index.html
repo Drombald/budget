@@ -544,6 +544,9 @@ function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):ca
 function insights(){
   const P=plan(),td=P.td,m=P.m,c=S.cfg,out=[];
   for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<td)out.push({l:'w',t:`Не позначено платіж «${h(L.name)}» ${fmt(lc.next.a)} (до ${fd(lc.next.d)}). Вкладка «Рахунки» → «Оплачено».`})}
+  for(const a of c.accs)if(isLiq(a)&&(BAL[a.id]||0)<-0.5)out.push({l:'w',t:`«${h(a.name)}» у мінусі: ${fmt(BAL[a.id])}. Так не буває: найімовірніше, дохід чи переказ записано не на той рахунок. Вкладка «Рахунки» → натисніть на рахунок, щоб побачити, де він пішов у мінус.`});
+  {const old=c.accs.filter(a=>isLiq(a)&&allTx().some(t=>(t.acc===a.id||t.to===a.id)&&diff(t.d,td)<=7&&t.d<=td)&&(!a.rc||diff(a.rc.d,td)>7));
+   if(old.length)out.push({l:'y',t:`Звірте з банком: ${old.slice(0,3).map(a=>'«'+h(a.name)+'»'+(a.rc?' ('+diff(a.rc.d,td)+' дн.)':'')).join(', ')}${old.length>3?' та ще '+(old.length-3):''}. Вкладка «Рахунки» → натисніть на рахунок → «Звірити». Так помилки знаходяться одразу.`})}
   for(const a of c.accs)if(a.sug)out.push({l:'y',t:`${h(a.name)}: схоже, ${h(a.sug.why)}. Оновити правило можна на вкладці «Рахунки».`});
   const tx=txOf(m),paid=(k,id)=>tx.some(t=>t.k===k&&t.rid===id);
   for(const a of credits()){const d=debt(a);if(!d)continue;const it=interest(a);
@@ -690,10 +693,54 @@ function learnFee(a){const O=(a.obs||[]).filter(o=>o.a>0);if(O.length<2)return;c
         if(lowAll.length&&rest.length){const pr=sum(rest,o=>o.f/o.a*100)/rest.length;rule={...f,pct:r2(pr),fix:0,min:r2(mn)};why=`комісія ${nf(r2(pr))}%, але не менше ${fmt(r2(mn))}`}}}}
   if(!rule)return;const key=JSON.stringify(rule);if(key===JSON.stringify(has?f:null)||(a.sugNo||[]).includes(key))return;
   a.sug={fee:rule,why}}
+/* ---------- захист від помилок, звірка, історія рахунку ---------- */
+const isLiq=a=>!!a&&(a.type==='cash'||a.type==='debit');
+// що запис робить з балансами (лише гривневі рахунки; валютні ведуться у валюті)
+function txEff(t,fee){const r={};if(!t)return r;const add=(id,v)=>{if(id)r[id]=(r[id]||0)+v};
+  if(t.t==='e')add(t.acc,-t.a);else if(t.t==='i')add(t.acc,t.a);else{add(t.acc,-t.a);add(t.to,t.a)}if(fee>0)add(t.acc,-fee);return r}
+function txChecks(n,fee,old){const w=[],e1=txEff(n,fee),e0=txEff(old,0);
+  for(const id of new Set([...Object.keys(e1),...Object.keys(e0)])){const a=acc(id);if(!isLiq(a))continue;
+    const b0=BAL[id]||0,nb=r2(b0-(e0[id]||0)+(e1[id]||0));
+    if(nb<-0.5&&nb<b0-0.5)w.push({t:`На «${h(a.name)}» стане <b class="neg">${fmt(nb,nb%1?2:0)}</b>. На дебетовій картці чи в готівці мінуса не буває: можливо, обрано не той рахунок${old?' або раніше якийсь запис потрапив не туди':''}.`})}
+  if(n.t==='i'&&n.c!==FT&&!n.rid){const same=S.cfg.incomes.filter(i=>(i.cat||'Зарплата')===n.c&&i.acc);
+    if(same.length&&!same.some(i=>i.acc===n.acc)&&acc(same[0].acc))w.push({t:`«${h(same[0].name)}» зазвичай надходить на «${h(accName(same[0].acc))}», а не на «${h(accName(n.acc))}».`,fix:{acc:same[0].acc,l:'Записати на «'+accName(same[0].acc)+'»'}})}
+  const dup=txOf(mk(n.d)).find(x=>x.id!==n.id&&x.t===n.t&&!x.fee&&Math.abs(x.a-n.a)<0.01&&x.acc===n.acc&&(x.to||'')===(n.to||'')&&x.d===n.d);
+  if(dup)w.push({t:`Такий самий запис уже є: ${fmt(dup.a,dup.a%1?2:0)}, ${fd(dup.d)}${dup.n?' · '+h(dup.n):''}. Це справді ще один?`});
+  if(n.t==='x'&&acc(n.acc)?.type==='credit'&&acc(n.to)?.type==='credit')w.push({t:'Переказ з кредитки на кредитку буває рідко, і банк бере за нього комісію. Перевірте, чи правильно обрано «З рахунку».'});
+  return w}
+// Перевірити запис перед збереженням. go(n) зберігає; back() повертає до редагування.
+function guardTx(n,fee,old,go,back){const w=txChecks(n,fee,old);if(!w.length)return go(n);const fx=w.find(x=>x.fix);
+  const what=n.t==='x'?accName(n.acc)+' → '+accName(n.to):(n.t==='i'?'Дохід':'Витрата')+' «'+(n.c||'')+'» · '+accName(n.acc);
+  modal('Перевірте запис',`<p style="margin:0"><b>${fmt(n.a,n.a%1?2:0)}</b> · ${h(what)} · ${fd(n.d)}</p>${w.map(x=>`<p class="hint" style="margin:0">⚠ ${x.t}</p>`).join('')}`,
+    [...(fx?[{t:fx.fix.l,c:'pri',f:()=>{close();go({...n,acc:fx.fix.acc})}}]:[]),
+     {t:'Так, усе правильно',c:fx?'':'pri',f:()=>{close();go(n)}},{t:'Виправити',f:()=>{close();if(back)back()}}])}
+// Історія рахунку: залишок після кожного запису
+function accLedger(a){const fx=a.type==='fx',v=t=>fx?(+t.fa||0):t.a;let b=+a.init||0;const out=[];
+  const inc=t=>t.t==='i'||(t.t==='x'&&t.to===a.id)?0:1;// у межах дня спершу надходження
+  const tx=allTx().filter(t=>t.acc===a.id||t.to===a.id).sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:inc(x)-inc(y)||(x.u||0)-(y.u||0));
+  for(const t of tx){const d=t.t==='i'||(t.t==='x'&&t.to===a.id)?v(t):-v(t);b=r2(b+d);out.push({t,d,b})}return out}
+function accView(a){if(!a)return;const L=accLedger(a).reverse(),cur=x=>a.type==='fx'?nf(r2(x))+' '+(CUR[a.cur]||''):fmt(x,x%1?2:0),liq=isLiq(a);
+  let firstNeg=null;if(liq&&(BAL[a.id]||0)<-0.5){const F=accLedger(a);for(let i=F.length-1;i>=0&&F[i].b<-0.5;i--)firstNeg=F[i]}
+  modal(a.name,`<p style="margin:0">Зараз: <b class="${(BAL[a.id]||0)<0&&a.type!=='credit'?'neg':''}">${cur(BAL[a.id]||0)}</b>${a.rc?` · звірено з банком ${fd(a.rc.d)}`:' · ще не звіряли з банком'}</p>
+  ${firstNeg?`<p class="hint neg" style="margin:0">У мінус рахунок пішов ${fd(firstNeg.t.d)} після запису ${h(firstNeg.t.t==='x'?'«переказ на '+accName(firstNeg.t.to)+'»':'«'+(firstNeg.t.n||firstNeg.t.c)+'»')} ${cur(Math.abs(firstNeg.d))}. Найчастіше це дохід, записаний на інший рахунок, або переказ не з того рахунку.</p>`:''}
+  <p class="hint" style="margin:0">Натисніть на запис, щоб виправити. Праворуч — залишок після запису.</p>
+  <div class="list">${L.slice(0,80).map(x=>`<div class="it" data-a="edit" data-m="${mk(x.t.d)}" data-id="${h(x.t.id)}"><div class="l"><div class="t">${h(x.t.t==='x'?(x.d>0?'з «'+accName(x.t.acc)+'»':'на «'+accName(x.t.to)+'»'):x.t.c)}${x.t.n?' · '+h(x.t.n):''}</div><div class="s">${fd(x.t.d)}${x.t.by&&MULTI?' · '+h(x.t.by):''}</div></div><div class="v"><div class="${x.d>0?'pos':''}">${x.d>0?'+':'−'}${cur(Math.abs(x.d))}</div><div class="s ${x.b<0&&liq?'neg':'mut'}" style="font-size:12px">${cur(x.b)}</div></div></div>`).join('')||'<p class="empty">Записів немає.</p>'}
+  ${L.length>80?`<p class="hint">Показано останні 80 записів з ${L.length}.</p>`:''}
+  <div class="it" style="cursor:default"><div class="l"><div class="t">Початковий залишок</div></div><div class="v mut">${cur(+a.init||0)}</div></div></div>`,
+  [...(a.type==='fx'?[]:[{t:a.type==='cash'?'Перерахувати готівку':'Звірити з банком',c:'pri',f:()=>{close();recModal(a)}}]),{t:'Налаштування',f:()=>{close();accModal(a)}}])}
+// Записи з останньої звірки, підозрілі для різниці D (застосунок мінус банк)
+function recSuspects(a,D){const from=a.rc?a.rc.d:addDays(today(),-31),ab=Math.abs(D);
+  return accLedger(a).filter(x=>x.t.d>=from).reverse().map(x=>{const v=Math.abs(x.d);let why='';
+    if(ab>=1&&Math.abs(v-ab)<1)why='сума збігається з різницею';else if(ab>=1&&Math.abs(v*2-ab)<1)why='половина різниці: можливо, записано двічі або в інший бік';
+    else if(x.t.t==='i'&&x.d>0&&v>=ab*.5&&ab>=100)why='великий дохід: чи на цей рахунок він прийшов?';
+    return{...x,why}})}
+// Записи на інших рахунках на суму різниці: часто дохід чи переказ потрапив не на той рахунок
+function recElsewhere(a,D){const ab=Math.abs(D),from=a.rc?a.rc.d:addDays(today(),-31);if(ab<1)return[];
+  return allTx().filter(t=>t.d>=from&&t.acc!==a.id&&t.to!==a.id&&!t.fee&&Math.abs(t.a-ab)<1).slice(-5)}
 // Звірка з банком: ліміт, ставка, мінімальний платіж, коригування залишку
 function recModal(a){const cr=a.type==='credit',ad=debt(a),ab=BAL[a.id]||0;
-  modal('Звірити з банком: '+a.name,`<p class="hint" style="margin:0">Впишіть, що зараз показує застосунок банку. Порожні поля пропустіть.</p>
-  <label class="f">${cr?'Доступно на картці (власні + кредитні кошти), ₴':'Залишок на картці, ₴'}<input id="rcAv" inputmode="decimal"></label>
+  modal((a.type==='cash'?'Перерахувати: ':'Звірити з банком: ')+a.name,`<p class="hint" style="margin:0">${a.type==='cash'?'Перерахуйте готівку і впишіть суму.':'Впишіть, що зараз показує застосунок банку. Порожні поля пропустіть.'}</p>
+  <label class="f">${cr?'Доступно на картці (власні + кредитні кошти), ₴':a.type==='cash'?'Скільки готівки насправді, ₴':'Залишок на картці, ₴'}<input id="rcAv" inputmode="decimal"></label>
   ${cr?`<label class="f">Заборгованість за банком, ₴<input id="rcD" inputmode="decimal" placeholder="якщо видно"></label>
   <label class="f">Мінімальний платіж за випискою, ₴<input id="rcM" inputmode="decimal" placeholder="якщо видно"></label>
   <label class="ck"><input type="checkbox" id="rcI" checked> Якщо борг у банку більший, це нараховані відсотки (уточнити ставку)</label>`:''}
@@ -710,8 +757,18 @@ function recModal(a){const cr=a.type==='credit',ad=debt(a),ab=BAL[a.id]||0;
           else{addTx({id:uid(),t:'i',a:-d,c:'Інше',acc:a.id,d:today(),n:'Коригування за банком'},true);done.push('борг −'+fmt(-d))}}}
       if(mp!=null&&bd>0){a.minPct=r2(mp/bd*100);a.minSrc='bank';done.push('мін. платіж '+nf(a.minPct)+'%')}}
     else{if(av==null)return $('#rcE').textContent='Вкажіть залишок.';const d=r2(av-ab);
-      if(Math.abs(d)>=1){addTx({id:uid(),t:d>0?'i':'e',a:Math.abs(d),c:'Інше',acc:a.id,d:today(),n:'Коригування за банком'},true);done.push((d>0?'+':'−')+fmt(Math.abs(d)))}}
-    a.u=Date.now();saveCfg();close();render();toast(done.length?'Звірено: '+done.join(', '):'Усе збігається з банком ✓')}}])}
+      if(Math.abs(d)>=1)return recDiff(a,av,d)}
+    a.rc={d:today(),b:cr?-debt(a):r2(BAL[a.id]||0)};a.u=Date.now();saveCfg();close();render();toast(done.length?'Звірено: '+done.join(', '):'Усе збігається з банком ✓')}}])}
+// Різниця з банком: показати записи з останньої звірки, щоб знайти помилку, а не лише «підігнати» залишок
+function recDiff(a,av,d){const S2=recSuspects(a,-d),sus=S2.filter(x=>x.why),cur=x=>fmt(x,x%1?2:0),EL=recElsewhere(a,d);
+  modal('Різниця: '+a.name,`<p style="margin:0">${a.type==='cash'?'Насправді':'У банку'} <b>${cur(av)}</b>, у застосунку <b>${cur(BAL[a.id]||0)}</b>. ${d>0?'У застосунку менше':'У застосунку більше'} на <b class="neg">${cur(Math.abs(d))}</b>.</p>
+  <p class="hint" style="margin:0">Записи${a.rc?' з останньої звірки ('+fd(a.rc.d)+')':' за останній місяць'}. Натисніть на запис, щоб виправити: рахунок, суму чи дату.${sus.length?' <b>Підозрілі</b> позначені ⚠.':''}</p>
+  <div class="list">${S2.slice(0,60).map(x=>`<div class="it" data-a="edit" data-m="${mk(x.t.d)}" data-id="${h(x.t.id)}"><div class="l"><div class="t">${x.why?'⚠ ':''}${h(x.t.t==='x'?(x.d>0?'з «'+accName(x.t.acc)+'»':'на «'+accName(x.t.to)+'»'):x.t.c)}${x.t.n?' · '+h(x.t.n):''}</div><div class="s">${fd(x.t.d)}${x.why?' · <b>'+x.why+'</b>':''}</div></div><div class="v ${x.d>0?'pos':''}">${x.d>0?'+':'−'}${cur(Math.abs(x.d))}</div></div>`).join('')||'<p class="empty">Записів за цей час немає.</p>'}</div>
+  ${EL.length?`<p class="hint" style="margin:0"><b>⚠ На інших рахунках є записи саме на ${cur(Math.abs(d))}</b>: можливо, один з них мав бути на «${h(a.name)}». Натисніть, щоб змінити рахунок.</p><div class="list">${EL.map(t=>`<div class="it" data-a="edit" data-m="${mk(t.d)}" data-id="${h(t.id)}"><div class="l"><div class="t">⚠ ${h(t.t==='x'?accName(t.acc)+' → '+accName(t.to):t.c+' · '+accName(t.acc))}${t.n?' · '+h(t.n):''}</div><div class="s">${fd(t.d)}</div></div><div class="v">${cur(t.a)}</div></div>`).join('')}</div>`:''}
+  <p class="hint" style="margin:0">Не знайшли причину? Запишіть коригування: залишок стане як у ${a.type==='cash'?'гаманці':'банку'}.</p>`,
+  [{t:'Записати коригування '+(d>0?'+':'−')+cur(Math.abs(d)),f:()=>{addTx({id:uid(),t:d>0?'i':'e',a:Math.abs(d),c:'Інше',acc:a.id,d:today(),n:'Коригування за банком'},true);
+      a.rc={d:today(),b:av};a.u=Date.now();saveCfg();close();render();toast('Звірено: '+(d>0?'+':'−')+cur(Math.abs(d)))}},
+   {t:'Шукатиму помилку',c:'pri',f:close}])}
 // Порада: де вигідніше тримати гроші (на кредитці чи на дебеті), за вашими операціями за 30 днів
 function advice(){const cc=credits().filter(a=>debt(a)>0),db=S.cfg.accs.filter(a=>a.type==='debit');if(!cc.length||!db.length)return null;
   const top=cc.slice().sort((x,y)=>(+y.rate||0)-(+x.rate||0))[0],r=(+top.rate||0)/100,ids=new Set(db.map(a=>a.id)),cash=new Set(S.cfg.accs.filter(a=>a.type==='cash').map(a=>a.id));
@@ -881,7 +938,7 @@ function quickAdd(cat){const fs=fxSide(qType,$('#qAcc').value,$('#qTo').value),f
   if(qType==='x'){t.to=$('#qTo').value;if(t.to===t.acc){toast('Оберіть різні рахунки');return}}else t.c=cat;
   const fi=$('#qFee'),man=fi.dataset.man==='1';let fee=num(fi.value);
   if(!man&&isOut(t)){const r=feeCalc(acc(t.acc),t.a,mk(t.d),null,t.to);fee=r?r.fee:0}
-  LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';fi.value='';fi.dataset.man='';$('#qFeeH').textContent='';qCat=null;addWithFee(t,fee,man);$('#qAmt').focus()}
+  guardTx(t,fee,null,t=>{LS.set('lastAcc',t.acc);$('#qAmt').value='';$('#qNote').value='';fi.value='';fi.dataset.man='';$('#qFeeH').textContent='';qCat=null;addWithFee(t,fee,man);$('#qAmt').focus()},()=>$('#qAmt').focus())}
 const qFeeUpd=()=>{feeHint($('#qAcc').value,num($('#qAmt').value),qType,null,$('#qFee'),$('#qFeeH'),$('#qTo').value);qMoreUpd()};
 function qMoreUpd(){const p=[],d=$('#qDate').value,f=num($('#qFee').value),n=$('#qNote').value.trim();if(d&&d!==today())p.push(fd(d));if(n)p.push('коментар');if(f)p.push('комісія '+fmt(f,f%1?2:0));$('#qMoreS').textContent=p.join(' · ')}
 document.addEventListener('input',e=>{if(['qDate','qNote','qFee'].includes(e.target.id))qMoreUpd();if(e.target.id==='aG'&&$('#aPw'))$('#aPw').hidden=e.target.value.trim()!==''&&num(e.target.value)===0});
@@ -958,7 +1015,7 @@ function orderModal(){const draw=()=>{const A=S.cfg.accs;$('#ordL').innerHTML=A.
   modal('Порядок рахунків','<p class="hint" style="margin:0">Стрілками змініть порядок. Так рахунки стоятимуть у списку і у виборі «Рахунок» при записі.</p><div class="list" id="ordL"></div>',[{t:'Готово',c:'pri',f:()=>{close();render()}}]);draw();window.__ordDraw=draw}
 // Усі рахунки, крім кредиток (кредитки нижче окремими картками з подробицями)
 function accsHTML(){const L=S.cfg.accs.filter(a=>a.type!=='credit');
-  return `<h2>Рахунки</h2><div class="list">${L.map(a=>`<div class="it" data-a="accEdit" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}${cwTxt(a)}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='fx'?nf(r2(BAL[a.id]||0))+' '+(CUR[a.cur]||''):fmt(BAL[a.id]||0)}</div></div>${a.type==='fx'?`<div class="hint" style="margin:-6px 0 6px">${fxAccTxt(a)}</div>`:''}`).join('')||'<p class="empty">Немає рахунків.</p>'}</div>
+  return `<h2>Рахунки</h2><div class="list">${L.map(a=>`<div class="it" data-a="accView" data-id="${h(a.id)}"><div class="l"><div class="t">${h(a.name)}</div><div class="s">${AT[a.type]}${cwTxt(a)}${a.type!=='fx'?(a.rc?` · <span class="mut">звірено ${fd(a.rc.d)}</span>`:''):''}</div></div><div class="v ${(BAL[a.id]||0)<0?'neg':''}">${a.type==='fx'?nf(r2(BAL[a.id]||0))+' '+(CUR[a.cur]||''):fmt(BAL[a.id]||0)}</div></div>${a.type==='fx'?`<div class="hint" style="margin:-6px 0 6px">${fxAccTxt(a)}</div>`:''}`).join('')||'<p class="empty">Немає рахунків.</p>'}</div>
   <div class="btns"><button class="btn" data-a="accNew">Додати рахунок</button><button class="btn" data-a="accNew" data-v="credit">Додати кредитку</button><button class="btn" data-a="accNew" data-v="fx">Валютний рахунок</button>${S.cfg.accs.length>1?'<button class="btn" data-a="accOrder">Порядок рахунків</button>':''}</div>
   ${S.cfg.accs.some(a=>a.type==='fx')?'<div class="btns" style="margin-top:6px"><button class="btn" data-a="fxTrade" data-v="buy">Купити валюту</button><button class="btn" data-a="fxTrade" data-v="sell">Продати валюту</button></div>':''}`}
 V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
@@ -982,7 +1039,7 @@ V.cards=()=>{const cc=credits(),td=today(),yr=td.slice(0,4);
     <tr><td>Якщо платити лише мінімум</td><td class="n">${!d?'—':po?po.m+' міс., переплата ~'+fmt(po.tot):'борг не зменшується'}</td></tr>
     <tr><td>Сплачено відсотків у ${yr}</td><td class="n">${fmt(paidInt)}</td></tr></tbody></table>
     ${d?`<label class="f" style="margin-top:12px">Скільки готові платити на місяць?<input inputmode="decimal" data-a="payCalc" data-id="${h(a.id)}" placeholder="наприклад, 3000"></label><p class="hint" id="pc_${h(a.id)}">Порахую, за скільки місяців закриєте борг і скільки переплатите.</p>`:''}</div></details>
-    <div class="btns"><button class="btn pri" data-a="payCard" data-id="${h(a.id)}">Погасити</button><button class="btn" data-a="recon" data-id="${h(a.id)}">Звірити з банком</button>${!noGrace(a)&&(!a.payBy||a.payBy<=td)?`<button class="btn" data-a="nextPer" data-id="${h(a.id)}">Почався новий період</button>`:''}<button class="btn" data-a="ccInt" data-id="${h(a.id)}">Записати нараховані відсотки</button></div></div>`}).join('')+
+    <div class="btns"><button class="btn pri" data-a="payCard" data-id="${h(a.id)}">Погасити</button><button class="btn" data-a="recon" data-id="${h(a.id)}">Звірити з банком</button><button class="btn" data-a="accView" data-id="${h(a.id)}">Історія</button>${!noGrace(a)&&(!a.payBy||a.payBy<=td)?`<button class="btn" data-a="nextPer" data-id="${h(a.id)}">Почався новий період</button>`:''}<button class="btn" data-a="ccInt" data-id="${h(a.id)}">Записати нараховані відсотки</button></div></div>`}).join('')+
   loansHTML()+adviceHTML()+`<p class="hint">Розрахунки приблизні: банки рахують відсотки по-різному. Якщо банк нараховує відсотки з дати кожної покупки, коли пільговий період порушено, увімкніть «з дати покупки» в налаштуваннях картки.</p>`};
 
 V.utilities=()=>{const td=today();um=um||mk(td);const m=um,hs=homes();
@@ -1159,7 +1216,7 @@ function txModal(t,isNew){const c=S.cfg,catOpts=ty=>opt((ty==='i'?c.inc:c.exp).m
      if(n.t==='x'){n.to=fv('eTo');delete n.c;if(n.to===n.acc)return toast('Оберіть різні рахунки')}else{n.c=fv('eC');delete n.to}
      if(fxSide(n.t,n.acc,n.to)){const F=num(fv('eFa'))||(num(fv('eFr'))?n.a/num(fv('eFr')):0);if(F>0){n.fa=r2(F);n.rate=r2(n.a/F)}}else{delete n.fa;delete n.rate}
      const ef=$('#eF'),man=!!ef&&ef.dataset.man==='1';let fee=num(fv('eF'));if(isNew&&!man&&isOut(n)){const r=feeCalc(acc(n.acc),n.a,mk(n.d),null,n.to);fee=r?r.fee:0}
-     close();window.__eFeeUpd=null;if(isNew){addWithFee(n,fee,man)}else{putTx(t,n);render();toast('Збережено')}}},
+     close();window.__eFeeUpd=null;guardTx(n,fee,isNew?null:t,n=>{if(isNew){addWithFee(n,fee,man)}else{putTx(t,n);render();toast('Збережено')}},()=>txModal(isNew?n:{...n,id:t.id},isNew))}},
    ...(isNew?[]:[{t:'Видалити',c:'dng',f:()=>{close();delTx(t);render();toast('Запис видалено',()=>{t.u=Date.now();const m=mk(t.d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);render()})}}])]);
   const sync=()=>{const ty=fv('eT');$('#eCw').hidden=ty==='x';$('#eTw').hidden=ty!=='x';$('#eC').innerHTML=catOpts(ty);if($('#eFw'))$('#eFw').hidden=ty==='i'};
   $('#eT').onchange=sync;$('#eCw').hidden=t.t==='x';$('#eTw').hidden=t.t!=='x';if($('#eFw'))$('#eFw').hidden=t.t==='i';
@@ -1275,6 +1332,7 @@ const A={
   bkSave:()=>backupNow(),
   bkLater:()=>bkLater(),
   recon:b=>recModal(acc(b.dataset.id)),
+  accView:b=>accView(acc(b.dataset.id)),
   accOrder:()=>orderModal(),
   accMv:b=>{const i=+b.dataset.i,j=i+(+b.dataset.d),A=S.cfg.accs.slice();if(j<0||j>=A.length)return;[A[i],A[j]]=[A[j],A[i]];S.cfg.accs=A;saveCfg();if(window.__ordDraw)window.__ordDraw()},
   qSwap:()=>{const a=$('#qAcc'),b=$('#qTo'),x=a.value;a.value=b.value;b.value=x;a.dispatchEvent(new Event('change',{bubbles:true}));b.dispatchEvent(new Event('change',{bubbles:true}))},
