@@ -676,7 +676,10 @@ function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
   const tp={};if(qType==='e')for(const t of allTx())if(isVar(t)&&t.d>=addDays(today(),-60)){const k=t.c+'|'+t.a+'|'+(t.n||'');tp[k]=(tp[k]||0)+1}
   $('#qTpl').innerHTML=Object.entries(tp).filter(x=>x[1]>=3).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>{const[cc,a,n]=k.split('|');return `<button class="chip tp" data-a="qtpl" data-k="${h(k)}">${h(n||cc)} <small>${fmt(+a).replace(' ₴','')}</small></button>`}).join('');
   const opts=(sel,list)=>{const v=sel.value;sel.innerHTML=list.map(a=>`<option value="${h(a.id)}">${h(a.name)}</option>`).join('');if(list.some(a=>a.id===v))sel.value=v};
-  opts($('#qAcc'),c.accs);opts($('#qTo'),c.accs);
+  {let L=c.accs,lab={};if(qType!=='i'){const C=credits().map(a=>ccCost(a)).filter(x=>x.av==null||x.av>0).sort(ccSort(qType==='x'?'wd':'card'));
+      if(C.length>1){let i=0;const ids=new Set(C.map(x=>x.a.id));L=c.accs.map(a=>ids.has(a.id)?C[i++].a:a);const k=qType==='x'?'wd':'card';if(C[0].known&&C[0].ok&&C[0][k]<C[1][k]-0.005)lab[C[0].a.id]=' (дешевша)'}}
+    const v=$('#qAcc').value;$('#qAcc').innerHTML=L.map(a=>`<option value="${h(a.id)}">${h(a.name)}${lab[a.id]||''}</option>`).join('');if(L.some(a=>a.id===v))$('#qAcc').value=v}
+  opts($('#qTo'),c.accs);
   if(!$('#qAcc').dataset.init){$('#qAcc').dataset.init=1;const l=LS.get('lastAcc');if(l&&acc(l))$('#qAcc').value=l;if($('#qTo').value===$('#qAcc').value&&c.accs[1])$('#qTo').value=c.accs.find(a=>a.id!==$('#qAcc').value).id}
   if(!$('#qDate').value)$('#qDate').value=today();qFeeUpd();fxFormUpd(null,QFX);
   const notes=[...new Set(allTx().filter(t=>t.n).slice(-300).map(t=>t.n))].slice(-60);$('#qNotes').innerHTML=notes.map(n=>`<option value="${h(n)}">`).join('')}
@@ -988,6 +991,25 @@ function ccTotalsHTML(){const cc=credits().filter(a=>debt(a)>0),lp=sum(loans(),L
   const gp=cc.filter(a=>a.payBy&&a.payBy>=today()).sort((x,y)=>x.payBy<y.payBy?-1:1)[0];
   return det('cctot','Підсумки по кредитках'+`<small>обов’язкові ${fmt(mp+lp)}</small>`,`<table><tbody><tr><td>Відсотки за поточний період, прогноз</td><td class="n neg">~${xv(fmt(it),()=>({T:'Відсотки за період',R:[...cc.map(a=>{const A=accrue(a);return[a.name,XF(interest(a).month),'нараховано '+XF(A.acc)+' з 1 числа + ще ~'+XF(A.rem)+' до '+fd(A.next)]}),['= Разом',XF(it),'','b']],N:'По кожній картці: щоденне нарахування від боргу за добу до наступного списання.'}))}</td></tr>
   <tr><td>Обов’язкові платежі по кредитках</td><td class="n">${xv(fmt(mp),()=>({T:'Обов’язкові платежі',R:[...cc.map(a=>{const d=debt(a);return[a.name,XF(Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0))),'борг '+XF(d)+' × '+(+a.minPct||0)+'%, не менше '+XF(Math.min(d,+a.minAbs||0))]}),['= Разом',XF(mp),'','b']]}))}</td></tr>${lp?`<tr><td>Розстрочки й позики цього місяця</td><td class="n">${fmt(lp)}</td></tr>`:''}${gp?`<tr><td>Найближчий кінець пільгового періоду</td><td class="n">${h(gp.name)}, ${fd(gp.payBy)}</td></tr>`:''}</tbody></table>`)}
+// З якої кредитки дешевше витрачати: відсотки за місяць з x ₴ (x × місячна ставка) і, для готівки, комісія за найдешевший шлях —
+// зняти готівку або переказати на свій дебет (правило картки й вивчені пари рахунків, з урахуванням ліміту без комісії цього місяця).
+function ccCost(a,x){x=x||1000;const known=a.rate!==undefined&&a.rate!==null&&a.rate!=='',r=(+a.rate||0)/100,
+  av=+a.limit?r2(+a.limit-debt(a)-loanBlocked(a)):null,grace=!noGrace(a)&&a.payBy&&a.payBy>=today()?a.payBy:'',card=r2(x*r);
+  let best=null;for(const[to,n]of[['__cash','зняти готівкою'],...S.cfg.accs.filter(b=>b.type==='debit').map(b=>[b.id,'переказ на «'+b.name+'»'])]){
+    const f=feeCalc(a,x,null,null,to),fee=f?f.fee:null;if(!best||(fee!=null&&(best.fee==null||fee<best.fee)))best={fee,via:n,desc:f?f.desc:''}}
+  return{a,x,known,r,av,grace,card,fee:best.fee,feeK:best.fee!=null,via:best.via,fdesc:best.desc,wd:r2(card+(best.fee||0)),ok:av==null||av>=x}}
+const ccSort=k=>(p,q)=>(q.ok-p.ok)||(q.known-p.known)||(p[k]-q[k])||((q.av||0)-(p.av||0));
+function ccCostX(c,k){const R=[['Ставка',c.known?nf(c.r*100)+'% на місяць':'невідома','вкажіть у налаштуваннях картки'],['Відсотки за місяць з '+fmt(c.x),XF(c.card),c.x+' × '+nf(c.r*100)+'%; банк нараховує щодня: ÷ днів у місяці за кожен день боргу']];
+  if(k==='wd')R.push(['+ Комісія',c.feeK?XF(c.fee):'невідома',c.via+(c.fdesc?': '+c.fdesc:c.feeK?'':' — правило комісії не задано')],['= Разом',XF(c.wd),'','b']);
+  R.push(['Вільний ліміт',c.av==null?'невідомий':XF(c.av),'ліміт − борг − розстрочки']);
+  if(c.grace)R.push(['Пільговий період','до '+fd(c.grace),'відсотків не буде, якщо погасите весь борг по картці ('+XF(debt(c.a)+c.x)+') до цієї дати']);
+  return{T:(k==='wd'?'Готівка з «':'Карткою з «')+c.a.name+'»',R,N:'Порядок рахується так, ніби борг не погашається повністю в пільговий період.'}}
+function cheapHTML(){const L=credits().map(a=>ccCost(a)).filter(c=>c.av==null||c.av>0);if(L.length<2)return '';
+  const bc=L.slice().sort(ccSort('card'))[0],bw=L.slice().sort(ccSort('wd'))[0];
+  const rows=L.sort(ccSort('card')).map(c=>`<tr><td>${h(c.a.name)}${c.grace?` <span class="tag">пільг. до ${fd(c.grace)}</span>`:''}${!c.ok?' <span class="tag">мало ліміту</span>':''}</td><td class="n">${c.av==null?'—':fmt(c.av)}</td>
+    <td class="n ${c===bc&&c.known?'pos':''}">${c.known?xv(fmt(c.card),()=>ccCostX(c,'card')):'—'}</td><td class="n ${c===bw&&c.known?'pos':''}">${c.known?xv(fmt(c.wd)+(c.feeK?'':'*'),()=>ccCostX(c,'wd')):'—'}</td></tr>`).join('');
+  return `<h2>З якої кредитки витрачати</h2><div class="box"><div class="scroll"><table><thead><tr><th></th><th class="n">Вільно</th><th class="n">Карткою</th><th class="n">Готівкою</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="hint" style="margin:6px 0 0">Скільки коштує місяць боргу за кожні 1 000 ₴: відсотки, а для готівки ще й комісія.${bw!==bc&&bw.known?` Готівку дешевше брати з «${h(bw.a.name)}» (${h(bw.via)}).`:''}${L.some(c=>!c.feeK)?' * комісію не задано.':''}${L.some(c=>!c.known)?' Без ставки — внизу: вкажіть її в налаштуваннях картки.':''}</p></div>`}
 function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
   return L.map(a=>`<div class="box" style="border-left:4px solid var(--yel)"><b>${h(a.name)}: схоже, ${h(a.sug.why)}</b><p class="hint" style="margin:4px 0 0">Нове правило: ${h(ruleText({fee:a.sug.fee}))}. Зараз: ${h(ruleText(a))}.</p>
   <div class="btns"><button class="btn sm pri" data-a="sugOk" data-id="${h(a.id)}">Оновити правило</button><button class="btn sm" data-a="sugNo" data-id="${h(a.id)}">Ні</button></div></div>`).join('')}
@@ -1238,7 +1260,7 @@ const starBtn=a=>`<button class="star${a.star?' on':''}" data-a="accStar" data-i
 const byStar=L=>L.map((a,i)=>({a,i})).sort((x,y)=>(!!y.a.star-!!x.a.star)||x.i-y.i).map(x=>x.a);
 V.cards=()=>{const cc=byStar(credits()).map((a,i)=>({a,i,s:ccState(a)})).sort((x,y)=>(!!y.a.star-!!x.a.star)||x.s.r-y.s.r||x.i-y.i).map(x=>x.a),td=today(),yr=td.slice(0,4);
   if(!cc.length)return `${dcHTML()}${accsHTML()}${ccTotalsHTML()}${planHTML()}${loansHTML()}`;
-  return dcHTML()+accsHTML()+ccTotalsHTML()+sugHTML()+planHTML()+`<h2>Кредитки</h2><p class="hint" style="margin-top:-4px">Угорі — кредитки, де відсотки за цей місяць ще не записані чи не покриті платежем; нижче — вже оброблені. ★ піднімає картку на самий верх.</p>`+cc.map(a=>{const d=debt(a),it=interest(a),r=(+a.rate||0)/100,dl=a.payBy?diff(td,a.payBy):null,use=a.limit?d/a.limit:0;
+  return dcHTML()+accsHTML()+ccTotalsHTML()+sugHTML()+cheapHTML()+planHTML()+`<h2>Кредитки</h2><p class="hint" style="margin-top:-4px">Угорі — кредитки, де відсотки за цей місяць ще не записані чи не покриті платежем; нижче — вже оброблені. ★ піднімає картку на самий верх.</p>`+cc.map(a=>{const d=debt(a),it=interest(a),r=(+a.rate||0)/100,dl=a.payBy?diff(td,a.payBy):null,use=a.limit?d/a.limit:0;
     const minP=Math.max(d*(+a.minPct||0)/100,Math.min(d,+a.minAbs||0));
     const po=d?payoff(d,r,x=>Math.max(x*(+a.minPct||5)/100,Math.min(x,+a.minAbs||0))):null;
     const paidInt=sum(allTx().filter(t=>t.t==='e'&&t.acc===a.id&&t.c==='Відсотки і комісії'&&t.d.startsWith(yr)),t=>t.a);
