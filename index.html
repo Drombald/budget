@@ -615,7 +615,7 @@ const TABS=['today','history','analysis','cards','utilities','setup'];
 let qType='e',qCat=null,hf={q:'',t:'',c:'',a:'',m:'',w:''},am=null,um=null,uh='';
 const insHTML=a=>a.length?`<ul class="ins">${a.map(x=>`<li class="${x.l}">${x.t}</li>`).join('')}</ul>`:'<p class="empty">Поки що нічого важливого. Підказки з’являться, коли накопичаться записи.</p>';
 // Після редагування платежу: комісія переїжджає разом з ним (рахунок, дата) і отримує нову суму з поля «Комісія»
-function syncFees(n,_,fee){if(n.fee)return;const F=feesOf(n.id),want=r2(+fee||0),had=r2(sum(F,x=>x.a));
+function syncFees(n,_,fee){if(n.fee)return;const F=feesOf(n.id),want=r2(+fee||0),had=r2(sum(F,x=>x.a));if(n.t==='x'&&want!==had)learnRoute(n,want);
   if(!F.length){if(want>0&&n.t!=='i'){if(!S.cfg.exp.includes(FEE))S.cfg.exp=[...S.cfg.exp,FEE];addTx(feeTx(n,want),true)}return}
   if(want<=0){F.forEach(delTx);return}
   const f0=F[0],nf={...f0,a:want,acc:n.acc,d:n.d,n:feeTx(n,want).n};putTx(f0,nf);F.slice(1).forEach(delTx)}
@@ -661,7 +661,7 @@ function renderQA(){const c=S.cfg,cats=qType==='i'?c.inc:c.exp,f=freq(qType,90);
 const FEE='Відсотки і комісії';
 function feeTx(t,fee){return{id:uid(),t:'e',a:Math.round(fee*100)/100,c:FEE,acc:t.acc,d:t.d,
   n:'Комісія: '+(t.t==='x'?accName(t.acc)+' → '+accName(t.to):(t.n||t.c||'')),fee:t.id}}
-function addWithFee(t,fee,man){if(man&&t.t!=='i')recordObs(acc(t.acc),t,fee||0);
+function addWithFee(t,fee,man){if(man&&t.t==='x'&&t.to)learnRoute(t,fee||0);if(man&&t.t!=='i'&&(fee>0||t.t!=='x'))recordObs(acc(t.acc),t,fee||0);
   if(!(fee>0)||t.t==='i')return addTx(t);
   if(!S.cfg.exp.includes(FEE))S.cfg.exp=[...S.cfg.exp,FEE];
   const f=feeTx(t,fee);addTx(t,true);addTx(f,true);render();
@@ -693,7 +693,18 @@ const fr=a=>Object.assign({pct:0,fix:0,min:0,mode:'top',free:0,cashOnly:false},(
 const isOut=t=>t.t==='x'||(t.t==='e'&&t.c===FT);
 const outUsed=(a,m,ex)=>{const co=fr(a).cashOnly;return sum(txOf(m).filter(t=>t.acc===a.id&&t.id!==ex&&isOut(t)&&(!co||(t.t==='x'&&isCashAcc(t.to)))),t=>t.a)};
 // Комісія за зняття / переказ з картки з урахуванням безкоштовного ліміту цього місяця
-function feeCalc(a,x,m,ex,to){if(!a||!a.fee||!(x>0))return null;const f=fr(a);
+// Комісія між конкретними рахунками: деякі банки переказують між собою без комісії, деякі — з комісією.
+// Запам'ятовується, коли ви самі вписуєте комісію переказу (у т.ч. 0). Ключ — пара рахунків; запасний — пара банків.
+const feeRoutes=()=>S.cfg.feeRoutes||(S.cfg.feeRoutes={});
+function feeRoute(from,to){if(!from||!to)return null;const R=feeRoutes(),A=acc(from),B=acc(to);
+  return R[from+'>'+to]||(A&&B&&A.bank&&B.bank?R['b:'+A.bank+'>'+B.bank]:null)||null}
+function learnRoute(t,fee){if(t.t!=='x'||!t.to||!(t.a>0)||acc(t.to)?.type==='fx')return;const A=acc(t.acc),B=acc(t.to),v={free:!(fee>0),pct:fee>0?r2(fee/t.a*100):0,d:t.d};
+  feeRoutes()[t.acc+'>'+t.to]=v;if(A&&B&&A.bank&&B.bank)feeRoutes()['b:'+A.bank+'>'+B.bank]=v;saveCfg('feeRoutes')}
+function feeCalc(a,x,m,ex,to){if(!a||!(x>0))return null;
+  const R=to?feeRoute(a.id,to):null;
+  if(R&&R.free)return{fee:0,base:0,left:0,used:0,desc:`між «${a.name}» і «${accName(to)}» комісії не було (${fd(R.d)})`,route:R};
+  if(!a.fee){if(R&&R.pct)return{fee:r2(x*R.pct/100),base:x,left:0,used:0,desc:`як минулого разу між цими рахунками: ${nf(R.pct)}% (${fd(R.d)})`,route:R};return null}
+  const f=fr(a);
   if(to&&acc(to)?.type==='fx')return{fee:0,base:0,left:0,used:0,desc:'купівля валюти: комісію, якщо була, впишіть вручну'};
   if(f.cashOnly&&!isCashAcc(to))return{fee:0,base:0,left:0,used:0,desc:'перекази на картки без комісії'};
   const used=outUsed(a,m||mk(today()),ex);
@@ -701,6 +712,8 @@ function feeCalc(a,x,m,ex,to){if(!a||!a.fee||!(x>0))return null;const f=fr(a);
   let fee=base>0?base*(+f.pct||0)/100+(+f.fix||0):0;if(base>0&&+f.min)fee=Math.max(fee,+f.min);fee=r2(fee);
   const p=[];if(+f.free)p.push(base<x?`без комісії ще ${fmt(left)} з ${fmt(+f.free)} цього місяця`:`безкоштовний ліміт ${fmt(+f.free)} на цей місяць вичерпано`);
   if(base>0)p.push(`${nf(+f.pct||0)}%${+f.fix?' + '+fmt(+f.fix):''} від ${fmt(base,base%1?2:0)}${+f.min&&fee===+f.min?' (мінімум '+fmt(+f.min)+')':''}`);
+  if(R&&R.pct&&Math.abs(r2(x*R.pct/100)-fee)>0.01){fee=r2(x*R.pct/100);p.length=0;p.push(`як минулого разу між цими рахунками: ${nf(R.pct)}% (${fd(R.d)})`)}
+  else if(R)p.push(`між цими рахунками комісія така сама (${fd(R.d)})`);
   return{fee,base,left,used,desc:p.join(' · ')}}
 function ruleText(a){if(!a.fee)return 'невідомо';const f=fr(a),p=[];
   p.push(`${nf(+f.pct||0)}%`);if(+f.fix)p.push('+ '+fmt(+f.fix));if(+f.min)p.push('мін. '+fmt(+f.min));p.push(f.mode==='in'?'з суми':'зверху');
@@ -930,6 +943,7 @@ function sugHTML(){const L=S.cfg.accs.filter(a=>a.sug);if(!L.length)return '';
 // Підказка комісії у формах: заповнюється сама, доки ви не змінили поле вручну
 function feeHint(accId,amount,type,cat,inp,hint,to){if(!inp)return;const a=acc(accId),on=type==='x'||(type==='e'&&cat===FT);
   const r=on?feeCalc(a,amount,null,null,type==='x'?to:null):null;if(hint)hint.textContent=r?(r.fee?'Авто: '+fmt(r.fee,r.fee%1?2:0)+' · '+r.desc:'Авто: без комісії · '+r.desc):(on&&a&&!a.fee&&a.type!=='cash'?'Правило комісії для цієї картки ще невідоме: впишіть комісію банку, і застосунок його вивчить.':'');
+  if(hint&&type==='x'&&to)hint.textContent+=(hint.textContent?' ':'')+'Якщо банк взяв іншу комісію, впишіть її (або 0): застосунок запам’ятає для цієї пари рахунків.';
   if(inp.dataset.man!=='1')inp.value=r&&r.fee?r.fee:''}
 /* ---------- етап 2: розстрочки та позики (лише на цьому телефоні) ---------- */
 const loans=()=>S.cfg.loans||(S.cfg.loans=[]);
