@@ -318,6 +318,8 @@ function creditHand(){const L=new Set(S.cfg.accs.filter(a=>a.type==='cash'||a.ty
   if(st===null)st=hd;const liq=Math.max(0,sum(S.cfg.accs.filter(a=>L.has(a.id)),a=>BAL[a.id]||0));
   return{now:r2(Math.min(hd,liq)),start:r2(st),inToday:r2(inT)}}
 const ccAvail=()=>r2(sum(credits(),a=>Math.max(0,(+a.limit||0)-debt(a)-loanBlocked(a))));
+// Відсотки по кредитці: це витрата місяця (видно в аналізі), але не денна — денний ліміт вони не зменшують
+const isCCInt=t=>t.t==='e'&&t.c===FEE&&!t.fee&&acc(t.acc)?.type==='credit';
 function plan(){
   const td=today(),m=mk(td),c=S.cfg,tx=txOf(m),nm=addM(m,1);
   const paid=(k,id)=>tx.some(t=>t.k===k&&t.rid===id);
@@ -333,7 +335,7 @@ function plan(){
   for(const H of rentH){const hm=homeMonth(H,m),d=dayIn(m,H.rentDay);if(!hm.paidLL&&d<next)items.push({n:'Оренда '+H.name,a:hm.ll,d});
     const d2=dayIn(nm,H.rentDay);if(next>nm+'-00'&&d2<next)items.push({n:'Оренда '+H.name,a:rentUAH(H),d:d2})}
   for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<next)items.push({n:L.name,a:lc.next.a,d:lc.next.d,debt:1})}
-  const todayVar=tx.filter(t=>isVar(t)&&t.d===td);
+  const todayVar=tx.filter(t=>isVar(t)&&t.d===td&&!isCCInt(t)),intToday=r2(sum(tx.filter(t=>t.d===td&&isCCInt(t)),t=>t.a));
   for(const a of credits())if(a.payBy&&a.payBy<next){const ccToday=sum(todayVar.filter(t=>t.acc===a.id),t=>t.a);const dd=Math.max(0,debt(a)-ccToday);if(dd>0)items.push({n:'Погасити '+a.name,a:dd,d:a.payBy,debt:1})}
   {const pm=planThisMonth();if(pm&&pm.P.reserve&&sum(debtsList(),d=>d.bal)>(+pm.P.thr||0)){const r=Math.max(0,pm.total-pm.fact-sum(items.filter(x=>x.debt),x=>x.a));if(r>0.5)items.push({n:'На борги за планом',a:r2(r),d:dayIn(m,31)})}}
   const planned=sum(items,x=>x.a);
@@ -350,7 +352,7 @@ function plan(){
   const recLeft=sum(c.rec.filter(r=>!paid('rec',r.id)),r=>+r.amount)+sum(rentH,H=>{const hm=homeMonth(H,m);return hm.paidLL?0:hm.ll})+sum(loans(),L=>{const lc=loanCalc(L);return lc.next&&lc.next.d&&mk(lc.next.d)===m?lc.next.a:0});
   const ccDue=sum(credits().filter(a=>a.payBy&&mk(a.payBy)===m),a=>debt(a));
   const expM=sum(tx.filter(t=>t.t==='e'),t=>t.a);
-  return{td,m,liquid,startLiquid,fromCC,own,hand:CH.now,cc:ccAvail(),next,nextName,noInc,days,items,planned,spentToday,daily,left:Math.max(0,daily)-spentToday,avg,
+  return{td,m,liquid,startLiquid,fromCC,own,hand:CH.now,cc:ccAvail(),next,nextName,noInc,days,items,planned,spentToday,intToday,daily,left:Math.max(0,daily)-spentToday,avg,
     monthExp:expM+avg*left+recLeft,endBal:liquid+incLeft-recLeft-ccDue-avg*left,incLeft,recLeft,ccDue,day,D}
 }
 
@@ -360,7 +362,7 @@ function plan(){
 // «Спільний котел»: один ліміт на двох. Між телефонами передаються лише суми витрат по днях, доходи й платежі.
 const FLD={on:false,mode:'share',split:'half',day:1,pct:{},u:0};
 const famCfg=()=>S.cfg.fam||(S.cfg.fam={...FLD});
-const famSpendable=t=>isVar(t)&&t.c!==FT&&t.c!=='Погашення кредиту';
+const famSpendable=t=>isVar(t)&&t.c!==FT&&t.c!=='Погашення кредиту'&&!isCCInt(t);
 function famPeriod(){const td=today(),day=Math.min(28,Math.max(1,+famCfg().day||1));let ps=dayIn(mk(td),day);if(ps>td)ps=dayIn(addM(mk(td),-1),day);
   const pe=dayIn(addM(mk(ps),1),day);return{td,ps,pe,daysLeft:Math.max(1,diff(td,pe))}}
 // Мої дані для сімейного ліміту (їх отримує інший телефон): лише суми, без записів.
@@ -599,7 +601,7 @@ const TOPD={daily:1,spent:1,liquid:1,planned:1,cash:1,debit:1,credit:0};
 const topOn=k=>{const s=LS.get('topItems')||{};return k in s?!!s[k]:!!TOPD[k]};
 function renderTop(){const P=plan(),FP=famPlan(),L=FP?FP.left:P.left,over=L<0,A=S.cfg.accs,bal=ty=>sum(A.filter(a=>a.type===ty),a=>BAL[a.id]||0);
   const it=[];
-  if(topOn('spent'))it.push(['Витрачено сьогодні',fmt(P.spentToday),'spent']);
+  if(topOn('spent'))it.push(['Витрачено сьогодні',fmt(P.spentToday)+(P.intToday>0.5?'</b> + відсотки по кредитках <b>'+fmt(P.intToday):''),'spent']);
   if(topOn('liquid'))it.push(['Гроші на рахунках',fmt(P.liquid),'liquid']);
   if(topOn('planned')&&P.planned)it.push(['Відкладено на платежі',fmt(P.planned),'planned']);
   if(topOn('cash'))it.push(['Готівка',fmt(bal('cash')),'cash']);
@@ -706,7 +708,7 @@ function explain(k){const f2=x=>fmt(x,Math.abs(x)%1?2:0),P=plan(),A=S.cfg.accs,R
   const until=P.noInc?'до кінця місяця':'до «'+P.nextName+'» '+fd(P.next);
   if(k==='left'){T='Можна витратити сьогодні';
     row('Денний ліміт',f2(Math.max(0,P.daily)),P.daily<0?'ліміт від’ємний ('+f2(P.daily)+'), береться 0':'скільки можна витрачати на день '+until+' (натисніть довго на «Денний ліміт», щоб побачити розрахунок)');
-    row('− Витрачено сьогодні',f2(P.spentToday),'звичайні витрати за сьогодні з усіх рахунків; без регулярних платежів, житла, переказів');
+    row('− Витрачено сьогодні',f2(P.spentToday),'звичайні витрати за сьогодні з усіх рахунків; без регулярних платежів, житла, переказів і відсотків по кредитках');
     row('= Можна витратити',f2(P.left),P.left<0?'перевищено':'','b');N='Можна = max(0, денний ліміт) − витрачено сьогодні'}
   else if(k==='daily'){T='Денний ліміт';
     row('Гроші на рахунках зараз',f2(P.liquid),'готівка + дебетові картки');
@@ -724,9 +726,11 @@ function explain(k){const f2=x=>fmt(x,Math.abs(x)%1?2:0),P=plan(),A=S.cfg.accs,R
     row('= Сімейний ліміт на день',f2(F.daily),'сума денних лімітів кожного','b');
     if(k==='fleft'){for(const x of F.ppl)row('− Витратив(ла) сьогодні: '+x.n,f2(x.today),'');row('= Можна витратити',f2(F.left),'','b')}
     N='У кожного: вільні гроші = свої гроші на дебеті й готівці мінус платежі до його зарплати. Сімейний ліміт = сума «вільні ÷ дні» кожного.'}
-  else if(k==='spent'){T='Витрачено сьогодні';const L=txOf(P.m).filter(t=>isVar(t)&&t.d===P.td);
+  else if(k==='spent'){T='Витрачено сьогодні';const L=txOf(P.m).filter(t=>isVar(t)&&t.d===P.td&&!isCCInt(t)),I=txOf(P.m).filter(t=>isCCInt(t)&&t.d===P.td);
     for(const t of L)row(t.c+(t.n?' · '+t.n:''),f2(t.a),accName(t.acc));if(!L.length)row('Витрат немає','0','');
-    row('= Разом',f2(P.spentToday),'','b');N='Лише звичайні витрати. Регулярні платежі й житло вже враховані в денному ліміті, тому сюди не входять.'}
+    row('= Разом (з ліміту)',f2(P.spentToday),'','b');
+    for(const t of I)row('Відсотки: '+accName(t.acc),f2(t.a),'не з денного ліміту');if(I.length)row('Відсотки разом',f2(P.intToday),'входять у витрати місяця (аналіз), але не зменшують «Можна витратити»','b');
+    N='Лише звичайні витрати. Регулярні платежі й житло вже враховані в денному ліміті, тому сюди не входять. Відсотки по кредитках — регулярний місячний збиток: вони йдуть у борг на кредитці, а не з ваших грошей на сьогодні.'}
   else if(k==='liquid'||k==='kDeb'){T=k==='kDeb'?'Дебет':'Гроші на рахунках';accRows(A.filter(isLiq));row('= Разом',f2(sum(A.filter(isLiq),a=>BAL[a.id]||0)),'','b');N='Готівка + дебетові картки. Накопичення, валюта й кредитки сюди не входять.'}
   else if(k==='cash'||k==='debit'){T=k==='cash'?'Готівка':'Дебет';const L=A.filter(a=>a.type===k);accRows(L);row('= Разом',f2(sum(L,a=>BAL[a.id]||0)),'','b')}
   else if(k==='planned'){T='Відкладено на платежі';for(const x of P.items)row(x.n,f2(x.a),fd(x.d));row('= Разом',f2(P.planned),'','b');N='Платежі, які треба зробити '+until+'. Вони віднімаються від грошей перед розрахунком ліміту.'}
