@@ -360,7 +360,7 @@ function plan(){
 // Сімейні гроші на період = очікувані доходи обох − регулярні платежі й позики обох − житло (рахується один раз, воно спільне).
 // «Кожному своя частка»: кожен витрачає свою частку; перевитрата однієї людини не зменшує ліміт іншої.
 // «Спільний котел»: один ліміт на двох. Між телефонами передаються лише суми витрат по днях, доходи й платежі.
-const FLD={on:false,mode:'share',split:'half',day:1,pct:{},u:0};
+const FLD={on:false,mode:'share',split:'half',day:1,pct:{},mon:0,u:0};
 const famCfg=()=>S.cfg.fam||(S.cfg.fam={...FLD});
 const famSpendable=t=>isVar(t)&&t.c!==FT&&t.c!=='Погашення кредиту'&&!isCCInt(t);
 function famPeriod(){const td=today(),day=Math.min(28,Math.max(1,+famCfg().day||1));let ps=dayIn(mk(td),day);if(ps>td)ps=dayIn(addM(mk(td),-1),day);
@@ -382,8 +382,14 @@ function famPlan(){const F=famCfg();if(!F.on)return null;const td=today(),me=myF
     // дані іншого телефона за минулий день: його вільні гроші на сьогодні = тоді мінус витрачене після того
     let fr=+x.free||0;if(!x.me&&x.d&&x.d<td){fr-=sum(Object.entries(x.sp||{}).filter(([d])=>d>=x.d&&d<td),([,v])=>v);x.days=Math.max(1,x.days-diff(x.d,td))}
     x.freeNow=r2(fr);x.rate=fr/x.days}
-  const daily=sum(ppl,x=>x.rate),tdy=sum(ppl,x=>x.today);
-  return{mode:'pot',ppl,me:ppl[0],daily,today:tdy,left:daily-tdy,free:sum(ppl,x=>x.freeNow)}}
+  const tdy=sum(ppl,x=>x.today),free=sum(ppl,x=>x.freeNow),mon=+F.mon||0;
+  // Місячний ліміт: денний = (ліміт − витрачено обома з початку періоду до вчора) ÷ днів до кінця періоду. Вільними грошима не обмежується.
+  if(mon>0){const{ps,pe,daysLeft}=famPeriod();
+    for(const x of ppl)x.spP=r2(sum(Object.entries(x.sp||{}).filter(([d])=>d>=ps&&d<td),([,v])=>v));
+    const spent=r2(sum(ppl,x=>x.spP)),rest=r2(mon-spent),daily=rest/daysLeft;
+    return{mode:'mon',ppl,me:ppl[0],mon,ps,pe,days:daysLeft,spent,rest,daily,today:tdy,left:daily-tdy,free}}
+  const daily=sum(ppl,x=>x.rate);
+  return{mode:'pot',ppl,me:ppl[0],daily,today:tdy,left:daily-tdy,free}}
 function famSub(F,P){const stale=F.ppl.filter(x=>!x.me&&Date.now()-x.u>864e5).map(x=>h(x.n)),old=F.ppl.filter(x=>x.old).map(x=>h(x.n));
   const spX=x=>x.me?xTx('Сьогодні витратили ви',txOf(mk(today())).filter(t=>t.d===today()&&famSpendable(t)),'Звичайні витрати за сьогодні. Без регулярних платежів, житла, переказів у сім’ї, погашення кредитів і відсотків по кредитках.')
     :()=>({T:'Сьогодні витратив(ла) '+x.n,R:[[x.n,XF(x.today),'сума витрат за сьогодні з телефона «'+x.n+'»'+(x.u?' (синхронізовано '+new Date(x.u).toLocaleString('uk-UA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':'')]],N:'Між телефонами передаються лише суми витрат по днях; самі записи лишаються на тому телефоні.'});
@@ -393,22 +399,28 @@ function famSub(F,P){const stale=F.ppl.filter(x=>!x.me&&Date.now()-x.u>864e5).ma
   const liqX=x=>x.me?()=>({T:'На рахунках зараз: '+x.n,R:[...S.cfg.accs.filter(isLiq).map(a=>[a.name,XF(BAL[a.id]||0),AT[a.type]]),['= Разом',XF(sum(S.cfg.accs.filter(isLiq),a=>BAL[a.id]||0)),'готівка + дебетові картки','b'],...(+x.hand>0.5?[['з них з кредиток',XF(x.hand),'знято чи переказано з кредиток, у ліміт не входить']]:[])]})
     :()=>({T:'На рахунках зараз: '+x.n,R:[[x.n,XF(+x.liq||0),'готівка + дебетові картки на телефоні «'+x.n+'», дані від '+(x.d?fd(x.d):'—')],...(+x.hand>0.5?[['з них з кредиток',XF(x.hand),'']]:[])],N:'Рахунки іншого телефона сюди не передаються, лише підсумок.'});
   let s=`<div class="sub">Сімейний ліміт <b data-x="fdaily">${fmt(Math.max(0,F.daily))}</b> на день · вільних грошей у сім’ї ${xv(fmt(F.free),freeX)}</div>`;
+  if(F.mode==='mon'){const monX=()=>({T:'Місячний ліміт',R:[['Ліміт на період',XF(F.mon),fd(F.ps)+' – '+fd(addDays(F.pe,-1))],...F.ppl.map(x=>['− Витратив(ла) '+x.n,XF(x.spP),'з '+fd(F.ps)+' до вчора']),['= Лишилось',XF(F.rest),'на '+F.days+' дн. (сьогодні включно)','b']],N:'Рахуються звичайні витрати з будь-якого рахунку, і з кредиток теж. Без регулярних платежів, житла, переказів у сім’ї, погашення кредитів і відсотків по кредитках.'});
+    s=`<div class="sub">Сімейний ліміт <b data-x="fdaily">${fmt(Math.max(0,F.daily))}</b> на день · місяць: витрачено ${fmt(F.spent)} з ${fmt(F.mon)}, лишилось ${xv(fmt(F.rest),monX)} на ${F.days} дн.</div>`+
+      (F.free<F.rest?`<div class="sub">Вільних грошей у сім’ї ${xv(fmt(F.free),freeX)}: решту ліміту доведеться брати з кредиток.</div>`:`<div class="sub">Вільних грошей у сім’ї ${xv(fmt(F.free),freeX)}</div>`)}
   if(F.ppl.length>1)s+=`<div class="sub">Сьогодні витрачено: ${who}</div>`;
   if(F.ppl.length>1)s+=`<div class="sub">На рахунках зараз: ${F.ppl.map(x=>`${h(x.n)} <b>${x.liq==null?'—':xv(fmt(x.liq),liqX(x))}</b>${+x.hand>0.5?' (з кредиток '+fmt(x.hand)+')':''}`).join(' · ')}</div>`;
-  if(F.daily<0)s+='<div class="sub">Грошей не вистачає на обов’язкові платежі до зарплати.</div>';
+  if(F.mode==='mon'&&F.rest<0)s+='<div class="sub">Місячний ліміт уже перевищено на '+fmt(-F.rest)+'.</div>';
+  else if(F.mode!=='mon'&&F.daily<0)s+='<div class="sub">Грошей не вистачає на обов’язкові платежі до зарплати.</div>';
   if(F.ppl.length<2)s+='<div class="sub">Дані другого телефона з’являться після синхронізації.</div>';
   if(old.length)s+=`<div class="sub">Оновіть застосунок на телефоні «${old.join('», «')}» (відкрийте його з інтернетом).</div>`;
   if(stale.length)s+=`<div class="sub">Дані «${stale.join('», «')}» старші за добу: відкрийте застосунок на тому телефоні.</div>`;
   return s}
 function famSetHTML(){const F=famCfg(),on=F.on;F.on=true;const FP=famPlan();F.on=on;
   return `<label class="ck" style="margin-top:0"><input type="checkbox" data-fl="on"${F.on?' checked':''}> Рахувати «Можна витратити сьогодні» для всієї сім’ї (спільний котел)</label>
-  <p class="hint">Рахується від <b>своїх фактичних грошей</b>: готівка й дебетові картки кожного (без грошей, знятих з кредиток) мінус обов’язкові платежі до його зарплати, розкладені на дні до неї. Очікувана зарплата лише показує, до якого дня розтягувати гроші: у ліміт вона потрапить, коли надійде на рахунок. Налаштування однакове на обох телефонах.</p>
+  <div class="grid"><label class="f">Ліміт на місяць, ₴<input data-fl="mon" inputmode="decimal" placeholder="не задано" value="${+F.mon?h(String(F.mon)):''}"></label>
+  <label class="f">Місяць починається<select data-fl="day">${Array.from({length:28},(_,i)=>`<option value="${i+1}"${(+F.day||1)===i+1?' selected':''}>${i+1}-го</option>`).join('')}</select></label></div>
+  <p class="hint">${+F.mon?`Денний ліміт = (${fmt(+F.mon)} − витрачено обома з початку місяця) ÷ днів до кінця місяця. Вільними грошима не обмежується: якщо їх бракує, різницю берете з кредиток. Порожнє поле — ліміт рахується від вільних грошей.`:'Без місячного ліміту рахується від <b>своїх фактичних грошей</b>: готівка й дебетові картки кожного (без грошей, знятих з кредиток) мінус обов’язкові платежі до його зарплати, розкладені на дні до неї. Очікувана зарплата лише показує, до якого дня розтягувати гроші: у ліміт вона потрапить, коли надійде на рахунок.'} Налаштування однакове на обох телефонах.</p>
   <div class="box"><div class="scroll"><table><thead><tr><th></th><th class="n">Вільні гроші</th><th class="n">До зарплати</th><th class="n">На день</th><th class="n">Сьогодні</th></tr></thead><tbody>
-  ${FP.ppl.map(x=>`<tr><td>${h(x.n)}</td><td class="n ${x.freeNow<0?'neg':''}">${x.old?'—':xv(fmt(x.freeNow),x.me?()=>explain('daily'):()=>({T:'Вільні гроші: '+x.n,R:[['На рахунках',XF(+x.liq||0),'готівка + дебет, дані від '+(x.d?fd(x.d):'—')],...(+x.hand>0.5?[['− З кредиток на руках',XF(x.hand),'']]:[]),['− Обов’язкові платежі до зарплати','…','рахує телефон «'+x.n+'»; самі платежі сюди не передаються'],['= Вільні гроші',XF(+x.free||0),'на '+(x.d?fd(x.d):'—'),'b'],...(x.d&&x.d<today()?[['− Витрачено після того',XF((+x.free||0)-x.freeNow),''],['= Зараз',XF(x.freeNow),'','b']]:[])]}))}</td><td class="n">${x.next?fd(x.next)+' ('+x.days+' дн.)':x.days+' дн.'}</td><td class="n">${fmt(x.rate)}</td><td class="n">${fmt(x.today)}</td></tr>`).join('')}
+  ${FP.ppl.map(x=>`<tr><td>${h(x.n)}</td><td class="n ${x.freeNow<0?'neg':''}">${x.old?'—':xv(fmt(x.freeNow),x.me?()=>explain('daily'):()=>({T:'Вільні гроші: '+x.n,R:[['На рахунках',XF(+x.liq||0),'готівка + дебет, дані від '+(x.d?fd(x.d):'—')],...(+x.hand>0.5?[['− З кредиток на руках',XF(x.hand),'']]:[]),['− Обов’язкові платежі до зарплати','…','рахує телефон «'+x.n+'»; самі платежі сюди не передаються'],['= Вільні гроші',XF(+x.free||0),'на '+(x.d?fd(x.d):'—'),'b'],...(x.d&&x.d<today()?[['− Витрачено після того',XF((+x.free||0)-x.freeNow),''],['= Зараз',XF(x.freeNow),'','b']]:[])]}))}</td><td class="n">${x.next?fd(x.next)+' ('+x.days+' дн.)':x.days+' дн.'}</td><td class="n">${FP.mode==='mon'?'':fmt(x.rate)}</td><td class="n">${fmt(x.today)}</td></tr>`).join('')}
   <tr><td><b>Сім’я</b></td><td class="n"><b>${fmt(FP.free)}</b></td><td></td><td class="n"><b>${fmt(FP.daily)}</b></td><td class="n"><b>${fmt(FP.today)}</b></td></tr></tbody></table></div>
   <p class="hint" style="margin:6px 0 0">Між телефонами передаються лише ці суми й суми витрат по днях. Записи, коментарі й рахунки лишаються на своєму телефоні.${FP.ppl.length<2?' Другий телефон з’явиться в таблиці після синхронізації.':''}</p></div>`}
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.fl;if(!k)return;const F=famCfg();
-  if(k==='on')F.on=e.target.checked;else if(k==='pct'){const v=Math.min(100,Math.max(0,num(e.target.value)));F.pct={[ME.name]:v}}else F[k]=k==='day'?+e.target.value:e.target.value;
+  if(k==='on')F.on=e.target.checked;else if(k==='mon')F.mon=Math.max(0,num(e.target.value)||0);else if(k==='pct'){const v=Math.min(100,Math.max(0,num(e.target.value)));F.pct={[ME.name]:v}}else F[k]=k==='day'?+e.target.value:e.target.value;
   F.u=Date.now();saveCfg('fam');render()});
 // Щоденне нарахування відсотків, як у банку: за кожен день — борг за добу × місячна ставка ÷ днів у місяці.
 // Борг за добу: найбільший протягом доби (за замовчуванням) або на кінець доби — налаштування картки «intBase».
@@ -797,6 +809,13 @@ function explain(k){if(XR[k])return XR[k]();const f2=XF,P=plan(),A=S.cfg.accs,R=
     row('= Вільні гроші',f2(P.own-P.planned),'','b');
     row('÷ Днів',String(P.days),until+' (сьогодні включно)');
     row('= Денний ліміт',f2(P.daily),'','b');N='Ліміт = (свої гроші на початок дня − платежі '+until+') ÷ днів'}
+  else if((k==='fleft'||k==='fdaily')&&famPlan()?.mode==='mon'){const F=famPlan();T=k==='fleft'?'Сім’ї можна витратити сьогодні':'Сімейний ліміт на день';
+    row('Ліміт на місяць',f2(F.mon),fd(F.ps)+' – '+fd(addDays(F.pe,-1)));
+    for(const x of F.ppl)row('− Витратив(ла) '+x.n+(x.me?' (ви)':''),f2(x.spP),'з '+fd(F.ps)+' до вчора');
+    row('= Лишилось',f2(F.rest),'');row('÷ Днів',String(F.days),'до кінця місяця, сьогодні включно');
+    row('= Сімейний ліміт на день',f2(F.daily),'','b');
+    if(k==='fleft'){for(const x of F.ppl)row('− Витратив(ла) сьогодні: '+x.n,f2(x.today),'');row('= Можна витратити',f2(F.left),'','b')}
+    N='Денний ліміт рахується від місячного ліміту, а не від грошей на рахунках. Витрати з кредиток теж рахуються.'}
   else if(k==='fleft'||k==='fdaily'){const F=famPlan();if(!F)return null;T=k==='fleft'?'Сім’ї можна витратити сьогодні':'Сімейний ліміт на день';
     for(const x of F.ppl)row(x.n+(x.me?' (ви)':''),f2(x.rate),`вільні гроші ${f2(x.freeNow)} ÷ ${x.days} дн. ${x.next?'до '+fd(x.next):''}${!x.me&&x.d&&x.d<today()?' · дані від '+fd(x.d)+', мінус витрачене після того':''}`);
     row('= Сімейний ліміт на день',f2(F.daily),'сума денних лімітів кожного','b');
