@@ -229,7 +229,7 @@ const FT='Переказ у сім’ї';
 const pct=(a,b)=>b?Math.round((a/b-1)*100):0;
 
 const DEF={
-  exp:['Продукти','Кафе','Транспорт','Авто','Дім','Комуналка','Оренда житла','Здоров’я','Одяг','Розваги','Зв’язок','Діти','Подарунки','Відсотки і комісії','Погашення кредиту','Переказ у сім’ї','Інше'],
+  exp:['Продукти','Кафе','Транспорт','Таксі','Авто','Дім','Комуналка','Оренда житла','Здоров’я','Одяг','Розваги','Зв’язок','Діти','Подарунки','Відсотки і комісії','Погашення кредиту','Переказ у сім’ї','Інше'],
   inc:['Зарплата','Підробіток','Здача житла','Кешбек','Повернення боргу','Переказ у сім’ї','Інше'],
   accs:[{id:'cash',name:'Готівка',type:'cash',init:0},{id:'card',name:'Дебетова картка',type:'debit',init:0},
         {id:'cc',name:'Кредитка',type:'credit',init:0,limit:30000,rate:3.1,payBy:'',grace:62,minPct:5,minAbs:100,retro:true}],
@@ -281,6 +281,7 @@ function fixCfg(c){const o=Object.assign(clone(DEF),c||{});
     if(a.grace!==undefined&&a.grace!==''&&+a.grace===0){a.payBy='';a.retro=false;continue}
     if(a.payBy){const g=+a.grace||62,lim=addDays(today(),g),d=pd(a.payBy);let n=0;while(ds(d)>lim&&n<600){d.setMonth(d.getMonth()-1);n++}if(n)a.payBy=ds(d)}}
   o.fam={...FLD,...(o.fam||{})};
+  if(!o.taxi){o.taxi=1;if(o.exp.includes('Транспорт')&&!o.exp.includes('Таксі'))o.exp.splice(o.exp.indexOf('Транспорт')+1,0,'Таксі')}
   return o}
 const fixMeters=a=>(a||[]).map(x=>x.h?x:{...x,h:'home'});
 function banner(t){$('#bn').innerHTML=t?`<div class="banner">${t}</div>`:''}
@@ -335,7 +336,7 @@ function plan(){
   for(const H of rentH){const hm=homeMonth(H,m),d=dayIn(m,H.rentDay);if(!hm.paidLL&&d<next)items.push({n:'Оренда '+H.name,a:hm.ll,d});
     const d2=dayIn(nm,H.rentDay);if(next>nm+'-00'&&d2<next)items.push({n:'Оренда '+H.name,a:rentUAH(H),d:d2})}
   for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<next)items.push({n:L.name,a:lc.next.a,d:lc.next.d,debt:1})}
-  const todayVar=tx.filter(t=>isVar(t)&&t.d===td&&!isCCInt(t)),intToday=r2(sum(tx.filter(t=>t.d===td&&isCCInt(t)),t=>t.a));
+  const todayVar=tx.filter(t=>inLim(t)&&t.d===td),intToday=r2(sum(tx.filter(t=>t.d===td&&isCCInt(t)),t=>t.a)),offToday=r2(sum(tx.filter(t=>isVar(t)&&t.d===td&&!isCCInt(t)&&offLim(t)),t=>t.a));
   for(const a of credits())if(a.payBy&&a.payBy<next){const ccToday=sum(todayVar.filter(t=>t.acc===a.id),t=>t.a);const dd=Math.max(0,debt(a)-ccToday);if(dd>0)items.push({n:'Погасити '+a.name,a:dd,d:a.payBy,debt:1})}
   {const pm=planThisMonth();if(pm&&pm.P.reserve&&sum(debtsList(),d=>d.bal)>(+pm.P.thr||0)){const r=Math.max(0,pm.total-pm.fact-sum(items.filter(x=>x.debt),x=>x.a));if(r>0.5)items.push({n:'На борги за планом',a:r2(r),d:dayIn(m,31)})}}
   const planned=sum(items,x=>x.a);
@@ -352,7 +353,7 @@ function plan(){
   const recLeft=sum(c.rec.filter(r=>!paid('rec',r.id)),r=>+r.amount)+sum(rentH,H=>{const hm=homeMonth(H,m);return hm.paidLL?0:hm.ll})+sum(loans(),L=>{const lc=loanCalc(L);return lc.next&&lc.next.d&&mk(lc.next.d)===m?lc.next.a:0});
   const ccDue=sum(credits().filter(a=>a.payBy&&mk(a.payBy)===m),a=>debt(a));
   const expM=sum(tx.filter(t=>t.t==='e'),t=>t.a);
-  return{td,m,liquid,startLiquid,fromCC,own,hand:CH.now,cc:ccAvail(),next,nextName,noInc,days,items,planned,spentToday,intToday,daily,left:Math.max(0,daily)-spentToday,avg,
+  return{td,m,liquid,startLiquid,fromCC,own,hand:CH.now,cc:ccAvail(),next,nextName,noInc,days,items,planned,spentToday,intToday,offToday,daily,left:Math.max(0,daily)-spentToday,avg,
     monthExp:expM+avg*left+recLeft,endBal:liquid+incLeft-recLeft-ccDue-avg*left,incLeft,recLeft,ccDue,day,D}
 }
 
@@ -360,9 +361,13 @@ function plan(){
 // Сімейні гроші на період = очікувані доходи обох − регулярні платежі й позики обох − житло (рахується один раз, воно спільне).
 // «Кожному своя частка»: кожен витрачає свою частку; перевитрата однієї людини не зменшує ліміт іншої.
 // «Спільний котел»: один ліміт на двох. Між телефонами передаються лише суми витрат по днях, доходи й платежі.
-const FLD={on:false,mode:'share',split:'half',day:1,pct:{},mon:0,u:0};
+const FLD={on:false,mode:'share',split:'half',day:1,pct:{},mon:0,noLim:['Транспорт'],u:0};
 const famCfg=()=>S.cfg.fam||(S.cfg.fam={...FLD});
-const famSpendable=t=>isVar(t)&&t.c!==FT&&t.c!=='Погашення кредиту'&&!isCCInt(t);
+// Категорії поза лімітом (напр. «Транспорт» — місячний проїзний): як регулярні платежі — у витратах місяця є, денний і місячний ліміт не зменшують.
+const offLim=t=>(famCfg().noLim||[]).includes(t.c);
+const inLim=t=>isVar(t)&&!isCCInt(t)&&!offLim(t);
+const famSpendable=t=>inLim(t)&&t.c!==FT&&t.c!=='Погашення кредиту';
+const monLim=()=>{const F=famCfg();return F.on&&+F.mon>0?+F.mon:0};
 function famPeriod(){const td=today(),day=Math.min(28,Math.max(1,+famCfg().day||1));let ps=dayIn(mk(td),day);if(ps>td)ps=dayIn(addM(mk(td),-1),day);
   const pe=dayIn(addM(mk(ps),1),day);return{td,ps,pe,daysLeft:Math.max(1,diff(td,pe))}}
 // Мої дані для сімейного ліміту (їх отримує інший телефон): лише суми, без записів.
@@ -391,7 +396,7 @@ function famPlan(){const F=famCfg();if(!F.on)return null;const td=today(),me=myF
   const daily=sum(ppl,x=>x.rate);
   return{mode:'pot',ppl,me:ppl[0],daily,today:tdy,left:daily-tdy,free}}
 function famSub(F,P){const stale=F.ppl.filter(x=>!x.me&&Date.now()-x.u>864e5).map(x=>h(x.n)),old=F.ppl.filter(x=>x.old).map(x=>h(x.n));
-  const spX=x=>x.me?xTx('Сьогодні витратили ви',txOf(mk(today())).filter(t=>t.d===today()&&famSpendable(t)),'Звичайні витрати за сьогодні. Без регулярних платежів, житла, переказів у сім’ї, погашення кредитів і відсотків по кредитках.')
+  const spX=x=>x.me?xTx('Сьогодні витратили ви',txOf(mk(today())).filter(t=>t.d===today()&&famSpendable(t)),'Звичайні витрати за сьогодні. Без регулярних платежів, житла, категорій поза лімітом, переказів у сім’ї, погашення кредитів і відсотків по кредитках.')
     :()=>({T:'Сьогодні витратив(ла) '+x.n,R:[[x.n,XF(x.today),'сума витрат за сьогодні з телефона «'+x.n+'»'+(x.u?' (синхронізовано '+new Date(x.u).toLocaleString('uk-UA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':'')]],N:'Між телефонами передаються лише суми витрат по днях; самі записи лишаються на тому телефоні.'});
   const who=F.ppl.map(x=>`${h(x.n)}${x.me?' (ви)':''} ${xv(fmt(x.today),spX(x))}`).join(' · ');
   const freeX=()=>({T:'Вільних грошей у сім’ї',R:[...F.ppl.map(x=>[x.n+(x.me?' (ви)':''),XF(x.freeNow),x.me?`свої гроші ${XF(P.own)} − обов’язкові платежі ${XF(P.planned)} до ${P.noInc?'кінця місяця':'«'+P.nextName+'» '+fd(P.next)}`:`з телефона «${x.n}»: на рахунках ${XF(+x.liq||0)}${+x.hand>0.5?', з них з кредиток '+XF(x.hand):''}, мінус платежі до його зарплати${x.d&&x.d<today()?'; дані від '+fd(x.d)+', мінус витрачене після того':''}`]),['= Разом',XF(F.free),'','b']],
@@ -399,7 +404,7 @@ function famSub(F,P){const stale=F.ppl.filter(x=>!x.me&&Date.now()-x.u>864e5).ma
   const liqX=x=>x.me?()=>({T:'На рахунках зараз: '+x.n,R:[...S.cfg.accs.filter(isLiq).map(a=>[a.name,XF(BAL[a.id]||0),AT[a.type]]),['= Разом',XF(sum(S.cfg.accs.filter(isLiq),a=>BAL[a.id]||0)),'готівка + дебетові картки','b'],...(+x.hand>0.5?[['з них з кредиток',XF(x.hand),'знято чи переказано з кредиток, у ліміт не входить']]:[])]})
     :()=>({T:'На рахунках зараз: '+x.n,R:[[x.n,XF(+x.liq||0),'готівка + дебетові картки на телефоні «'+x.n+'», дані від '+(x.d?fd(x.d):'—')],...(+x.hand>0.5?[['з них з кредиток',XF(x.hand),'']]:[])],N:'Рахунки іншого телефона сюди не передаються, лише підсумок.'});
   let s=`<div class="sub">Сімейний ліміт <b data-x="fdaily">${fmt(Math.max(0,F.daily))}</b> на день · вільних грошей у сім’ї ${xv(fmt(F.free),freeX)}</div>`;
-  if(F.mode==='mon'){const monX=()=>({T:'Місячний ліміт',R:[['Ліміт на період',XF(F.mon),fd(F.ps)+' – '+fd(addDays(F.pe,-1))],...F.ppl.map(x=>['− Витратив(ла) '+x.n,XF(x.spP),'з '+fd(F.ps)+' до вчора']),['= Лишилось',XF(F.rest),'на '+F.days+' дн. (сьогодні включно)','b']],N:'Рахуються звичайні витрати з будь-якого рахунку, і з кредиток теж. Без регулярних платежів, житла, переказів у сім’ї, погашення кредитів і відсотків по кредитках.'});
+  if(F.mode==='mon'){const monX=()=>({T:'Місячний ліміт',R:[['Ліміт на період',XF(F.mon),fd(F.ps)+' – '+fd(addDays(F.pe,-1))],...F.ppl.map(x=>['− Витратив(ла) '+x.n,XF(x.spP),'з '+fd(F.ps)+' до вчора']),['= Лишилось',XF(F.rest),'на '+F.days+' дн. (сьогодні включно)','b']],N:'Рахуються звичайні витрати з будь-якого рахунку, і з кредиток теж. Без регулярних платежів, житла, категорій поза лімітом ('+(famCfg().noLim||[]).join(', ')+'), переказів у сім’ї, погашення кредитів і відсотків по кредитках.'});
     s=`<div class="sub">Сімейний ліміт <b data-x="fdaily">${fmt(Math.max(0,F.daily))}</b> на день · місяць: витрачено ${fmt(F.spent)} з ${fmt(F.mon)}, лишилось ${xv(fmt(F.rest),monX)} на ${F.days} дн.</div>`+
       (F.free<F.rest?`<div class="sub">Вільних грошей у сім’ї ${xv(fmt(F.free),freeX)}: решту ліміту доведеться брати з кредиток.</div>`:`<div class="sub">Вільних грошей у сім’ї ${xv(fmt(F.free),freeX)}</div>`)}
   if(F.ppl.length>1)s+=`<div class="sub">Сьогодні витрачено: ${who}</div>`;
@@ -419,6 +424,8 @@ function famSetHTML(){const F=famCfg(),on=F.on;F.on=true;const FP=famPlan();F.on
   ${FP.ppl.map(x=>`<tr><td>${h(x.n)}</td><td class="n ${x.freeNow<0?'neg':''}">${x.old?'—':xv(fmt(x.freeNow),x.me?()=>explain('daily'):()=>({T:'Вільні гроші: '+x.n,R:[['На рахунках',XF(+x.liq||0),'готівка + дебет, дані від '+(x.d?fd(x.d):'—')],...(+x.hand>0.5?[['− З кредиток на руках',XF(x.hand),'']]:[]),['− Обов’язкові платежі до зарплати','…','рахує телефон «'+x.n+'»; самі платежі сюди не передаються'],['= Вільні гроші',XF(+x.free||0),'на '+(x.d?fd(x.d):'—'),'b'],...(x.d&&x.d<today()?[['− Витрачено після того',XF((+x.free||0)-x.freeNow),''],['= Зараз',XF(x.freeNow),'','b']]:[])]}))}</td><td class="n">${x.next?fd(x.next)+' ('+x.days+' дн.)':x.days+' дн.'}</td><td class="n">${FP.mode==='mon'?'':fmt(x.rate)}</td><td class="n">${fmt(x.today)}</td></tr>`).join('')}
   <tr><td><b>Сім’я</b></td><td class="n"><b>${fmt(FP.free)}</b></td><td></td><td class="n"><b>${fmt(FP.daily)}</b></td><td class="n"><b>${fmt(FP.today)}</b></td></tr></tbody></table></div>
   <p class="hint" style="margin:6px 0 0">Між телефонами передаються лише ці суми й суми витрат по днях. Записи, коментарі й рахунки лишаються на своєму телефоні.${FP.ppl.length<2?' Другий телефон з’явиться в таблиці після синхронізації.':''}</p></div>`}
+document.addEventListener('change',e=>{const c=e.target.dataset&&e.target.dataset.nl;if(c==null)return;const F=famCfg(),L=new Set(F.noLim||[]);
+  if(e.target.checked)L.add(c);else L.delete(c);F.noLim=[...L];F.u=Date.now();saveCfg('fam');render()});
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.fl;if(!k)return;const F=famCfg();
   if(k==='on')F.on=e.target.checked;else if(k==='mon')F.mon=Math.max(0,num(e.target.value)||0);else if(k==='pct'){const v=Math.min(100,Math.max(0,num(e.target.value)));F.pct={[ME.name]:v}}else F[k]=k==='day'?+e.target.value:e.target.value;
   F.u=Date.now();saveCfg('fam');render()});
@@ -590,6 +597,10 @@ function insights(){
    if(old.length)out.push({l:'y',t:`Звірте з банком: ${old.slice(0,3).map(a=>'«'+h(a.name)+'»'+(a.rc?' ('+diff(a.rc.d,td)+' дн.)':'')).join(', ')}${old.length>3?' та ще '+(old.length-3):''}. Вкладка «Рахунки» → натисніть на рахунок → «Звірити». Так помилки знаходяться одразу.`})}
   for(const a of c.accs)if(a.sug)out.push({l:'y',t:`${h(a.name)}: схоже, ${h(a.sug.why)}. Оновити правило можна на вкладці «Рахунки».`});
   const tx=txOf(m),paid=(k,id)=>tx.some(t=>t.k===k&&t.rid===id);
+  {const F=famPlan();if(F&&F.mode==='mon'&&diff(F.ps,td)<5){const pps=dayIn(addM(mk(F.ps),-1),Math.min(28,Math.max(1,+famCfg().day||1)));
+    const sp=r2(sum(F.ppl,x=>sum(Object.entries(x.sp||{}).filter(([d])=>d>=pps&&d<F.ps),([,v])=>v))),lo=r2(F.mon-sp);
+    if(lo>50){const P2=pset(),cs=credits().filter(a=>debt(a)>0.5).sort(P2.strat==='snow'?(a,b)=>debt(a)-debt(b):P2.strat==='prop'?(a,b)=>debt(b)-debt(a):(a,b)=>(+b.rate||0)-(+a.rate||0)),cash=Math.min(lo,Math.max(0,F.free));
+      if(cs.length)out.push({l:'y',t:cash>50?`Минулого місяця витратили ${fmt(sp)} з ліміту ${fmt(F.mon)}: лишилось ${fmt(lo)}. Покладіть ${fmt(cash)} на «${h(cs[0].name)}»${P2.strat==='aval'?' (найдорожчі відсотки)':P2.strat==='snow'?' (найменший борг)':''} — так борг закриється швидше.`:`Минулого місяця витратили на ${fmt(lo)} менше за ліміт ${fmt(F.mon)}: це ${fmt(lo)} нового боргу, якого не буде.`})}}}
   for(const a of credits()){const d=debt(a);if(!d)continue;const it=interest(a);
     if(a.payBy){const dl=diff(td,a.payBy);
       if(dl<0)out.push({l:'w',t:`Пільговий період по «${h(a.name)}» закінчився ${fd(a.payBy)}. Ймовірно, вже нараховуються відсотки, приблизно ${fmt(it.month)} на місяць. Якщо борг уже погашено, оновіть дату на вкладці «Рахунки».`});
@@ -600,7 +611,7 @@ function insights(){
   for(const r of c.rec){const d=dayIn(m,r.day);if(d<td&&!paid('rec',r.id))out.push({l:'w',t:`Не позначено оплату «${h(r.name)}» (до ${fd(d)}).`})}
   const prevMs=[1,2,3].map(k=>addM(m,-k)).filter(x=>txOf(x).length);
   if(prevMs.length){const frac=P.day/P.D;
-    for(const cat of c.exp){const s=sum(tx.filter(t=>isVar(t)&&t.c===cat),t=>t.a);if(!s)continue;
+    for(const cat of c.exp){if((famCfg().noLim||[]).includes(cat))continue;const s=sum(tx.filter(t=>isVar(t)&&t.c===cat),t=>t.a);if(!s)continue;
       const A=sum(prevMs,x=>sum(txOf(x).filter(t=>isVar(t)&&t.c===cat),t=>t.a))/prevMs.length;const E=A*frac;
       if(A>0&&s>E*1.3&&s-E>300)out.push({l:'y',t:`${h(cat)}: уже ${fmt(s)}, а зазвичай на цю дату близько ${fmt(E)} (+${pct(s,E)}%).${s>A?' Це вже більше, ніж за весь звичайний місяць.':''}`})}}
   const from30=addDays(td,-30),grp={};
@@ -644,7 +655,7 @@ const TOPD={daily:1,spent:1,liquid:1,planned:1,cash:1,debit:1,credit:0};
 const topOn=k=>{const s=LS.get('topItems')||{};return k in s?!!s[k]:!!TOPD[k]};
 function renderTop(){const P=plan(),FP=famPlan(),L=FP?FP.left:P.left,over=L<0,A=S.cfg.accs,bal=ty=>sum(A.filter(a=>a.type===ty),a=>BAL[a.id]||0);
   const it=[];
-  if(topOn('spent'))it.push(['Витрачено сьогодні',fmt(P.spentToday)+(P.intToday>0.5?'</b> + відсотки по кредитках <b>'+fmt(P.intToday):''),'spent']);
+  if(topOn('spent'))it.push(['Витрачено сьогодні',fmt(P.spentToday)+(P.offToday>0.5?'</b> + поза лімітом <b>'+fmt(P.offToday):'')+(P.intToday>0.5?'</b> + відсотки по кредитках <b>'+fmt(P.intToday):''),'spent']);
   if(topOn('liquid'))it.push(['Гроші на рахунках',fmt(P.liquid),'liquid']);
   if(topOn('planned')&&P.planned)it.push(['Відкладено на платежі',fmt(P.planned),'planned']);
   if(topOn('cash'))it.push(['Готівка',fmt(bal('cash')),'cash']);
@@ -821,9 +832,10 @@ function explain(k){if(XR[k])return XR[k]();const f2=XF,P=plan(),A=S.cfg.accs,R=
     row('= Сімейний ліміт на день',f2(F.daily),'сума денних лімітів кожного','b');
     if(k==='fleft'){for(const x of F.ppl)row('− Витратив(ла) сьогодні: '+x.n,f2(x.today),'');row('= Можна витратити',f2(F.left),'','b')}
     N='У кожного: вільні гроші = свої гроші на дебеті й готівці мінус платежі до його зарплати. Сімейний ліміт = сума «вільні ÷ дні» кожного.'}
-  else if(k==='spent'){T='Витрачено сьогодні';const L=txOf(P.m).filter(t=>isVar(t)&&t.d===P.td&&!isCCInt(t)),I=txOf(P.m).filter(t=>isCCInt(t)&&t.d===P.td);
+  else if(k==='spent'){T='Витрачено сьогодні';const L=txOf(P.m).filter(t=>inLim(t)&&t.d===P.td),I=txOf(P.m).filter(t=>isCCInt(t)&&t.d===P.td),O=txOf(P.m).filter(t=>isVar(t)&&!isCCInt(t)&&offLim(t)&&t.d===P.td);
     for(const t of L)row(t.c+(t.n?' · '+t.n:''),f2(t.a),accName(t.acc));if(!L.length)row('Витрат немає','0','');
     row('= Разом (з ліміту)',f2(P.spentToday),'','b');
+    for(const t of O)row(t.c+(t.n?' · '+t.n:''),f2(t.a),'категорія поза лімітом');if(O.length)row('Поза лімітом разом',f2(P.offToday),'у витратах місяця є, ліміт не зменшує','b');
     for(const t of I)row('Відсотки: '+accName(t.acc),f2(t.a),'не з денного ліміту');if(I.length)row('Відсотки разом',f2(P.intToday),'входять у витрати місяця (аналіз), але не зменшують «Можна витратити»','b');
     N='Лише звичайні витрати. Регулярні платежі й житло вже враховані в денному ліміті, тому сюди не входять. Відсотки по кредитках — регулярний місячний збиток: вони йдуть у борг на кредитці, а не з ваших грошей на сьогодні.'}
   else if(k==='liquid'||k==='kDeb'){T=k==='kDeb'?'Дебет':'Гроші на рахунках';accRows(A.filter(isLiq));row('= Разом',f2(sum(A.filter(isLiq),a=>BAL[a.id]||0)),'','b');N='Готівка + дебетові картки. Накопичення, валюта й кредитки сюди не входять.'}
@@ -1045,13 +1057,21 @@ function loansHTML(){const L=loans();
   <div class="btns"><button class="btn" data-a="loanNew">Додати розстрочку чи позику</button></div>`}
 
 /* ---------- етап 3: план погашення / накопичень ---------- */
-const PDEF={incSrc:'auto',inc:0,expSrc:'auto',exp:0,strat:'aval',thr:10000,goal:0,goalDate:'',extra:2000,reserve:true};
-const pset=()=>Object.assign({},PDEF,S.cfg.plan||{});
+const PDEF={incSrc:'auto',inc:0,expSrc:'',exp:0,strat:'aval',thr:10000,goal:0,goalDate:'',extra:2000,reserve:true};
+const pset=()=>{const o=Object.assign({},PDEF,S.cfg.plan||{});if(!o.expSrc||(o.expSrc==='limit'&&!monLim()))o.expSrc=monLim()&&!(S.cfg.plan||{}).expSrc?'limit':'auto';return o};
+// Обов'язкові витрати поза лімітом: регулярні платежі, житло, категорії поза лімітом (проїзний). Без погашень, переказів у сім'ї, відсотків і розстрочок — їх рахує план.
+const fixedOut=t=>t.t==='e'&&t.c!=='Погашення кредиту'&&t.c!==FT&&t.c!==FEE&&t.k!=='loan'&&!inLim(t);
+function fixedFam(){const m=mk(today()),ms=[1,2,3].map(k=>addM(m,-k));
+  const mine=ms.filter(x=>txOf(x).length),me=mine.length?sum(mine,x=>sum(txOf(x).filter(fixedOut),t=>t.a))/mine.length:0;
+  const R=[[ME.name+' (ви)',Math.round(me),mine.length?'середнє за '+mine.length+' міс.':'історії ще немає']];
+  for(const[n,p]of Object.entries(S.peers||{})){if(n===ME.name)continue;const pm=ms.filter(x=>p.s&&p.s[x]&&p.s[x].x!=null);
+    R.push([n,pm.length?Math.round(sum(pm,x=>+p.s[x].x||0)/pm.length):0,pm.length?'середнє за '+pm.length+' міс., з синхронізації':'даних ще немає: оновіть застосунок на тому телефоні'])}
+  return{R,total:sum(R,x=>x[1])}}
 function avg3(f){const m=mk(today()),ms=[1,2,3].map(k=>addM(m,-k)).filter(x=>txOf(x).length);return ms.length?sum(ms,x=>sum(txOf(x).filter(f),t=>t.a))/ms.length:null}
 function planInc(P){if(P.incSrc==='manual')return +P.inc||0;
   if(P.incSrc==='family'){const pm=addM(mk(today()),-1),own=(mySum()[pm]||{}).i||0;return own+sum(Object.entries(S.peers||{}).filter(([n])=>n!==ME.name),([,p])=>((p.s||{})[pm]||{}).i||0)}
   return Math.round(avg3(t=>t.t==='i'&&t.c!==FT)||0)}
-function planExp(P){if(P.expSrc==='manual')return +P.exp||0;return Math.round(avg3(t=>t.t==='e'&&t.c!=='Погашення кредиту'&&t.c!==FT&&t.c!==FEE&&t.k!=='loan')||0)}
+function planExp(P){if(P.expSrc==='manual')return +P.exp||0;if(P.expSrc==='limit'&&monLim())return Math.round(monLim()+fixedFam().total);return Math.round(avg3(t=>t.t==='e'&&t.c!=='Погашення кредиту'&&t.c!==FT&&t.c!==FEE&&t.k!=='loan')||0)}
 function debtsList(){const D=[];
   for(const a of credits()){const d=debt(a);if(d>0.5)D.push({id:a.id,name:a.name,type:'card',bal:d,r:(+a.rate||0)/100,minPct:+a.minPct||0,minAbs:+a.minAbs||0})}
   for(const L of loans()){const c=loanCalc(L);if(c.rem>0.5)D.push({id:L.id,name:L.name,type:'loan',bal:c.rem,body:L.sched==='free'?0:(+L.total||0)/Math.max(1,+L.n||1),feeM:c.feeM,earlyFree:L.early==='free'})}
@@ -1082,7 +1102,7 @@ function planHTML(){const P=pset(),D=debtsList(),totD=sum(D,d=>d.bal),debtMode=t
   const ctl=`<div class="grid" style="margin-top:8px">
    <label class="f">Дохід на місяць<select data-pl="incSrc">${opt([['auto','мій, середній за 3 міс.'],['family','сім’ї (з синхронізації)'],['manual','вручну']],P.incSrc)}</select>${P.incSrc==='manual'?`<input data-pl="inc" inputmode="decimal" value="${h(P.inc||'')}">`:`<span class="hint" style="margin:0">${xv(fmt(inc),()=>{if(P.incSrc==='family'){const pm=addM(mk(today()),-1);return{T:'Дохід сім’ї за '+mName(pm),R:[[ME.name+' (ви)',XF((mySum()[pm]||{}).i||0),'доходи без переказів у сім’ї'],...Object.entries(S.peers||{}).filter(([n])=>n!==ME.name).map(([n,p])=>[n,XF(((p.s||{})[pm]||{}).i||0),'з синхронізації']),['= Разом',XF(inc),'','b']]}}
       const ms=[1,2,3].map(k=>addM(mk(today()),-k)).filter(x=>txOf(x).length);return{T:'Дохід на місяць',R:[...ms.map(x=>[mName(x),XF(sum(txOf(x).filter(t=>t.t==='i'&&t.c!==FT),t=>t.a)),'доходи без переказів у сім’ї']),['= Середнє',XF(inc),'сума ÷ '+ms.length+' міс.','b']]}})}</span>`}</label>
-   <label class="f">Витрати на місяць<select data-pl="expSrc">${opt([['auto','середні за 3 міс.'],['manual','вручну']],P.expSrc)}</select>${P.expSrc==='manual'?`<input data-pl="exp" inputmode="decimal" value="${h(P.exp||'')}">`:`<span class="hint" style="margin:0">${xv(fmt(exp),()=>{const ms=[1,2,3].map(k=>addM(mk(today()),-k)).filter(x=>txOf(x).length);return{T:'Витрати на місяць',R:[...ms.map(x=>[mName(x),XF(sum(txOf(x).filter(t=>t.t==='e'&&t.c!=='Погашення кредиту'&&t.c!==FT&&t.c!==FEE&&t.k!=='loan'),t=>t.a)),'']),['= Середнє',XF(exp),'сума ÷ '+ms.length+' міс.','b']],N:'Без погашення кредитів, переказів у сім’ї, відсотків і комісій та платежів за розстрочками — вони враховуються в самому плані.'}})}</span>`}</label>
+   <label class="f">Витрати на місяць<select data-pl="expSrc">${opt([...(monLim()?[['limit','сімейний ліміт + обов’язкові']]:[]),['auto','середні за 3 міс.'],['manual','вручну']],P.expSrc)}</select>${P.expSrc==='limit'?`<span class="hint" style="margin:0">${xv(fmt(exp),()=>{const X=fixedFam();return{T:'Витрати на місяць',R:[['Сімейний ліміт на місяць',XF(monLim()),'повсякденні витрати обох'],...X.R.map(([n,v,c])=>['+ Обов’язкові: '+n,XF(v),c]),['= Витрати',XF(exp),'','b']],N:'Обов’язкові — регулярні платежі, житло і категорії поза лімітом ('+(famCfg().noLim||[]).join(', ')+'). Погашення боргів, розстрочки й відсотки сюди не входять: їх рахує сам план.'}})}</span>${P.incSrc!=='family'&&Object.keys(S.peers||{}).some(n=>n!==ME.name)?'<span class="hint" style="margin:0">Ліміт спільний, тож дохід краще брати «сім’ї».</span>':''}`:P.expSrc==='manual'?`<input data-pl="exp" inputmode="decimal" value="${h(P.exp||'')}">`:`<span class="hint" style="margin:0">${xv(fmt(exp),()=>{const ms=[1,2,3].map(k=>addM(mk(today()),-k)).filter(x=>txOf(x).length);return{T:'Витрати на місяць',R:[...ms.map(x=>[mName(x),XF(sum(txOf(x).filter(t=>t.t==='e'&&t.c!=='Погашення кредиту'&&t.c!==FT&&t.c!==FEE&&t.k!=='loan'),t=>t.a)),'']),['= Середнє',XF(exp),'сума ÷ '+ms.length+' міс.','b']],N:'Без погашення кредитів, переказів у сім’ї, відсотків і комісій та платежів за розстрочками — вони враховуються в самому плані.'}})}</span>`}</label>
    ${debtMode?`<label class="f">Стратегія<select data-pl="strat">${opt([['aval','Лавина: спершу найдорожчі відсотки'],['snow','Сніжний ком: спершу найменші борги'],['prop','Пропорційно боргу']],P.strat)}</select></label>`:`<label class="f">Ціль накопичень, ₴<input data-pl="goal" inputmode="decimal" value="${h(P.goal||'')}"></label><label class="f">До дати (необов’язково)<input data-pl="goalDate" type="date" value="${h(P.goalDate||'')}"></label>`}
 </div>`;
   let body='';
@@ -1097,6 +1117,12 @@ function planHTML(){const P=pset(),D=debtsList(),totD=sum(D,d=>d.bal),debtMode=t
     <div class="kpi"><div class="c">На борги щомісяця</div><div class="n">${xv(fmt(B),()=>({T:'На борги щомісяця',R:[['Дохід',XF(inc),''],['− Витрати',XF(exp),''],['= На борги',XF(B),'','b']]}))}</div><div class="c">дохід − витрати</div></div></div>
     <h3 style="margin:14px 0 4px">У цьому місяці покладіть</h3><table><tbody>${rows}</tbody></table>
     <div style="color:${col}">${svgChart([totD,...s.months.map(x=>x.total)])}</div>
+    ${(()=>{if(P.expSrc!=='limit')return '';const L=monLim(),st=L>=3000?1000:500;if(L<=st)return '';const s3=simulate(B+st,P.strat);let o='';
+      const earl=s3.free!=null&&(s.free==null||s3.free<s.free),sv=s.interest-s3.interest;
+      if(earl||sv>50)o+=`<p class="hint">Ліміт ${fmt(L-st)} замість ${fmt(L)} → ${[earl?(s.free==null?'борг закриється до '+mName(addM(mk(today()),s3.free)):'закриєте на '+(s.free-s3.free)+' міс. раніше'):'',sv>0.5?'заощадите ~'+fmt(sv)+' відсотків':''].filter(Boolean).join(' і ')}.</p>`;
+      const F=famPlan();if(F&&F.mode==='mon'&&F.rest<-0.5){const ov=-F.rest,s4=simulate(B-ov,P.strat);
+        o+=`<p class="neg" style="margin:6px 0 0">Ліміт цього місяця перевищено на ${fmt(ov)}: це ${fmt(ov)} менше на борги.${s4.free!=null&&s.free!=null&&s4.free>s.free?' Якщо так щомісяця, борг закриється на '+(s4.free-s.free)+' міс. пізніше.':s4.free==null&&s.free!=null?' Якщо так щомісяця, борг не закриється.':''}</p>`}
+      return o})()}
     ${s2.free!=null&&s.free!=null&&s2.free<s.free?`<p class="hint">+${fmt(+P.extra||0)} на місяць → закриєте на ${s.free-s2.free} міс. раніше і заощадите ~${fmt(s.interest-s2.interest)} відсотків.</p>`:''}
     <p class="hint">План і факт: цього місяця за планом ${fmt(planM)}, погашено ${xv(fmt(fact),xTx('Погашено цього місяця',txOf(mk(today())).filter(t=>(t.t==='e'&&t.c==='Погашення кредиту')||(t.t==='x'&&acc(t.to)?.type==='credit'&&acc(t.acc)?.type!=='credit')),'Перекази з дебету чи готівки на кредитки та витрати «Погашення кредиту».'))} — ${dlt>=0?`<span class="pos">ви на ${fmt(dlt)} попереду</span>`:`лишилось ${fmt(-dlt)}`}.</p>
     ${s.free!=null?`<p class="hint">Після закриття боргу накопичуватимете ~${fmt(B)} на місяць: за рік після цього — ~${fmt(B*12)}.</p>`:''}`}
@@ -1350,7 +1376,9 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   det('s-plan','Доходи й регулярні платежі'+sm(c.incomes.length+' дох. · '+c.rec.length+' плат.'),`<p class="hint" style="margin-top:0">Зарплата, аванс: за ними рахується денний ліміт «до зарплати».</p><div class="list">${c.incomes.map(x=>line(x,'incEdit')).join('')||'<p class="empty">Доходів немає.</p>'}</div><div class="btns"><button class="btn" data-a="incEdit">Додати дохід</button></div>
   <p class="hint">Оренда, кредит, підписки, зв’язок: резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Платежів немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>`)+
   det('s-fam','Сімейний ліміт'+sm(famCfg().on?'спільний котел':'вимкнено'),famSetHTML())+
-  det('s-cats','Категорії'+sm(c.exp.length+' витрат · '+c.inc.length+' доходів'),`<div class="grid" style="margin-top:0"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>`)+
+  det('s-cats','Категорії'+sm(c.exp.length+' витрат · '+c.inc.length+' доходів'),`<div class="grid" style="margin-top:0"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>
+  <h3 style="margin:12px 0 4px">Поза лімітом</h3><p class="hint" style="margin-top:0">Відмічені категорії — як регулярні платежі: у витратах місяця є, але «Можна витратити сьогодні» і місячний ліміт не зменшують. Наприклад, «Транспорт», якщо у вас проїзний (таксі записуйте в «Таксі»). Однаково на обох телефонах.</p>
+  <div class="mb">${c.exp.filter(x=>x!==FT&&x!=='Погашення кредиту'&&x!==FEE).map(x=>`<label class="ck"><input type="checkbox" data-nl="${h(x)}"${(famCfg().noLim||[]).includes(x)?' checked':''}> ${h(x)}</label>`).join('')}</div>`)+
   det('s-top','Головний екран «Сьогодні»',`<p class="hint" style="margin-top:0">Що показувати в жовтій панелі. Налаштування лише для цього телефона.</p><div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>`)+
   (AB?det('s-notif','Сповіщення й віджет',notifHTML().replace(/<h2>/g,'<h3 style="margin:10px 0 4px">').replace(/<\/h2>/g,'</h3>')):'')+
   det('s-backup','Резервна копія'+sm((VK?'пароль ✓':'без пароля')+' · '+(lb?dd(lb):'копії ще не було')),`<p class="hint" style="margin-top:0">Копія зашифрована вашим паролем. В одному файлі ваші дані і захищена копія даних іншої людини. Пароль сам визначить, чиї дані повернути.</p>
@@ -1724,12 +1752,12 @@ function confirmRestore(r,v,vaults){const d=r.data,n=Object.values(d.months||{})
 // Підсумки власних записів за місяць: витрачено, заробили, погашено боргу. Записи й рахунки не передаються.
 // «Переказ у сім’ї» не рахується ні у витратах, ні в доходах сім’ї: fo — передано, fi — отримано
 function mySum(){const o={};
-  for(const t of allTx()){const r=o[mk(t.d)]=o[mk(t.d)]||{e:0,i:0,d:0,fi:0,fo:0};
+  for(const t of allTx()){const r=o[mk(t.d)]=o[mk(t.d)]||{e:0,i:0,d:0,fi:0,fo:0,x:0};if(fixedOut(t))r.x+=t.a;
     if(t.t==='e'){if(t.c==='Погашення кредиту')r.d+=t.a;else if(t.c===FT)r.fo+=t.a;else r.e+=t.a}
     else if(t.t==='i'){if(t.c===FT)r.fi+=t.a;else r.i+=t.a}
     else if(acc(t.to)?.type==='credit'&&acc(t.acc)?.type!=='credit')r.d+=t.a}
   const from=addM(mk(today()),-12),out={};
-  for(const[k,v]of Object.entries(o))if(k>=from)out[k]={e:Math.round(v.e),i:Math.round(v.i),d:Math.round(v.d),fi:Math.round(v.fi),fo:Math.round(v.fo)};return out}
+  for(const[k,v]of Object.entries(o))if(k>=from)out[k]={e:Math.round(v.e),i:Math.round(v.i),d:Math.round(v.d),fi:Math.round(v.fi),fo:Math.round(v.fo),x:Math.round(v.x)};return out}
 async function syncPayload(wifi=true){let mine=null;if(wifi)try{mine=await sealMine()}catch(e){}
   return{v:3,from:ME.name,role:ME.role,sum:mySum(),vaults:wifi?[mine,...Object.values(S.vaults)].filter(Boolean):[],ft:myFT(),fl:myFL(),famCfg:famCfg(),fam:wifi&&FAM&&FAM.on?{r:FAM.r,k:FAM.k}:undefined,
   homes:S.cfg.homes.map(x=>({...x,acc:''})),meters:S.meters,
