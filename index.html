@@ -339,11 +339,11 @@ function plan(){
   // Житло спільне на обох телефонах: віднімається лише частка цього телефона (див. hShare).
   // Оренда у валюті спершу покривається валютними рахунками; у гривнях відкладається лише нестача за курсом + комуналка.
   const fxPool={};for(const a of c.accs)if(a.type==='fx')fxPool[a.cur]=(fxPool[a.cur]||0)+Math.max(0,BAL[a.id]||0);
-  const rentItem=(H,rentU,util,d)=>{const sh=hShare(H),cur=H.cur||'UAH';if(!sh)return;
-    if(cur==='UAH')return items.push({n:'Оренда '+H.name+(sh<1?' (ваша частка)':''),a:r2((rentU+util)*sh),d});
+  const rentItem=(H,rentU,util,d,noRent)=>{const sh=hShare(H),cur=H.cur||'UAH';if(!sh)return;const nm0=(noRent?'Комуналка хазяїну ':'Оренда ')+H.name+(sh<1?' (ваша частка)':'');
+    if(cur==='UAH'||noRent)return items.push({n:nm0,a:r2(((noRent?0:rentU)+util)*sh),d});
     const need=r2(+H.rent*sh),have=r2(Math.min(need,fxPool[cur]||0)),rt=fxRate(cur)||0;fxPool[cur]=(fxPool[cur]||0)-have;
-    items.push({n:'Оренда '+H.name+(sh<1?' (ваша частка)':'')+(have>0.005?': '+fxAmt(have,cur)+' є на валютному рахунку':''),a:r2((need-have)*rt+util*sh),d,fx:{cur,need,have,rt}})};
-  for(const H of rentH){const hm=homeMonth(H,m),d=dayIn(m,H.rentDay);if(!hm.paidLL&&d<next)rentItem(H,hm.rent,hm.b.ll,d);
+    items.push({n:nm0+(have>0.005?': '+fxAmt(have,cur)+' є на валютному рахунку':''),a:r2((need-have)*rt+util*sh),d,fx:{cur,need,have,rt}})};
+  for(const H of rentH){const hm=homeMonth(H,m),d=dayIn(m,H.rentDay);if(!hm.paidLL&&d<next)rentItem(H,hm.rent,hm.paidUtil?0:hm.b.ll,d,hm.paidRent);
     const d2=dayIn(nm,H.rentDay);if(next>nm+'-00'&&d2<next)rentItem(H,rentUAH(H),0,d2)}
   for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<next)items.push({n:L.name,a:lc.next.a,d:lc.next.d,debt:1})}
   const todayVar=tx.filter(t=>inLim(t)&&t.d===td),intToday=r2(sum(tx.filter(t=>t.d===td&&isCCInt(t)),t=>t.a)),offToday=r2(sum(tx.filter(t=>isVar(t)&&t.d===td&&!isCCInt(t)&&offLim(t)),t=>t.a));
@@ -360,7 +360,7 @@ function plan(){
   let avg=varM/day;
   if(day<5){const pr=[1,2,3].map(k=>txOf(addM(m,-k))).filter(a=>a.length);if(pr.length)avg=sum(pr,a=>sum(a.filter(isVar),t=>t.a)/dim(mk(a[0].d)))/pr.length}
   const incLeft=sum(c.incomes.filter(i=>!paid('inc',i.id)&&dayIn(m,i.day)>=td),i=>+i.amount)+sum(letH,H=>{const hm=homeMonth(H,m);return hm.got?0:hm.ten});
-  const recLeft=sum(c.rec.filter(r=>!paid('rec',r.id)),r=>+r.amount)+sum(rentH,H=>{const hm=homeMonth(H,m);return hm.paidLL?0:hm.ll*hShare(H)})+sum(loans(),L=>{const lc=loanCalc(L);return lc.next&&lc.next.d&&mk(lc.next.d)===m?lc.next.a:0});
+  const recLeft=sum(c.rec.filter(r=>!paid('rec',r.id)),r=>+r.amount)+sum(rentH,H=>{const hm=homeMonth(H,m);return hm.left*hShare(H)})+sum(loans(),L=>{const lc=loanCalc(L);return lc.next&&lc.next.d&&mk(lc.next.d)===m?lc.next.a:0});
   const ccDue=sum(credits().filter(a=>a.payBy&&mk(a.payBy)===m),a=>debt(a));
   const expM=sum(tx.filter(t=>t.t==='e'),t=>t.a);
   return{td,m,liquid,startLiquid,fromCC,own,hand:CH.now,cc:ccAvail(),next,nextName,noInc,days,items,planned,spentToday,intToday,offToday,daily,left:Math.max(0,daily)-spentToday,avg,
@@ -597,7 +597,10 @@ function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):ca
     ll:H.role==='rent'?r2(rent+b.ll):0,
     ten:H.role==='let'?r2(rent+b.bill):0,
     prov:H.role==='let'?r2(b.bill+b.me):b.me,
-    paidLL:!!rec?.paidLL,got:!!rec?.got,paidProv:!!rec?.paidProv}}
+    paidRent:!!(rec?.paidRent||rec?.paidLL),paidUtil:!!(rec?.paidUtil||rec?.paidLL||b.ll<=0.005),
+    get paidLL(){return this.paidRent&&this.paidUtil},
+    get left(){return r2((this.paidRent?0:rent)+(this.paidUtil?0:b.ll))},
+    got:!!rec?.got,paidProv:!!rec?.paidProv}}
 
 function insights(){
   const P=plan(),td=P.td,m=P.m,c=S.cfg,out=[];
@@ -1190,7 +1193,7 @@ V.today=()=>{const P=plan(),td=P.td,m=P.m,c=S.cfg,tx=txOf(m).filter(t=>t.d===td)
   for(const i of c.incomes){const d=dayIn(m,i.day);if(!paid('inc',i.id)&&diff(td,d)<=14&&diff(td,d)>=-10)up.push({k:'inc',x:i,d})}
   for(const r of c.rec){const d=dayIn(m,r.day);if(!paid('rec',r.id)&&diff(td,d)<=14)up.push({k:'rec',x:r,d})}
   for(const H of homes()){if(H.role==='own'||!(+H.rent))continue;const hm=homeMonth(H,m),d=dayIn(m,H.rentDay),done=H.role==='rent'?hm.paidLL:hm.got;
-    if(!done&&diff(td,d)<=14)up.push({k:H.role==='let'?'hinc':'hrec',x:{id:H.id,name:(H.role==='let'?'Від квартирантів: ':'Хазяїну: ')+H.name,amount:H.role==='let'?hm.ten:hm.ll,fxTxt:H.role==='rent'&&(H.cur||'UAH')!=='UAH'?fxAmt(H.rent,H.cur)+(hm.b.ll>0.5?' + '+fmt(hm.b.ll):''):'',acc:H.acc},d})}
+    if(!done&&diff(td,d)<=14)up.push({k:H.role==='let'?'hinc':'hrec',x:{id:H.id,name:(H.role==='let'?'Від квартирантів: ':'Хазяїну: ')+H.name,amount:H.role==='let'?hm.ten:hm.left,fxTxt:H.role==='rent'&&(H.cur||'UAH')!=='UAH'&&!hm.paidRent?fxAmt(H.rent,H.cur)+(!hm.paidUtil&&hm.b.ll>0.5?' + '+fmt(hm.b.ll):''):'',acc:H.acc},d})}
   up.sort((a,b)=>a.d<b.d?-1:1);const ins=insights().slice(0,4);
   return `${fxPanelHTML()}${ftCard()}${bkDue()?`<div class="box" style="border-left:4px solid var(--yel)"><b>Час зберегти резервну копію</b><p class="hint" style="margin:4px 0 0">Минуло понад місяць. Копія зашифрована вашим паролем і замінить попередню в хмарі.</p><div class="btns"><button class="btn pri" data-a="bkSave">Зберегти копію в хмару</button><button class="btn" data-a="bkLater">Пізніше</button></div></div>`:''}<h2>Сьогодні</h2>${tx.length?`<div class="list">${joinFees(tx).map(txRow).join('')}</div>`:'<p class="empty">Сьогодні ще нічого не записано.</p>'}
   ${up.length?`<h2>Найближчі платежі й доходи</h2><div class="list">${up.map(u=>`<div class="it" style="cursor:default"><div class="l"><div class="t">${h(u.x.name)}</div><div class="s">${fd(u.d)}${u.d<td?' · прострочено':''} · ${h(accName(u.x.acc))}</div></div><div class="v ${u.k==='inc'||u.k==='hinc'?'pos':''}">${xv(u.x.fxTxt||fmt(+u.x.amount),u.k[0]==='h'?()=>{const H=home(u.x.id);return hmX(H,homeMonth(H,m),u.k==='hinc'?'ten':'ll')}:()=>({T:u.x.name,R:[[u.x.name,XF(+u.x.amount),'сума з «Ще» → «Доходи й регулярні платежі», щомісяця '+u.x.day+' числа']],N:'Це очікувана сума, а не фактична. Коли гроші прийдуть чи підуть, натисніть «'+(u.k==='inc'?'Отримано':'Сплачено')+'» і впишіть, скільки насправді.'}))}</div>${u.k[0]==='h'?`<button class="btn sm" data-a="goHome" data-id="${h(u.x.id)}">Відкрити</button>`:`<button class="btn sm" data-a="mark" data-k="${u.k}" data-id="${h(u.x.id)}">${u.k==='inc'?'Отримано':'Сплачено'}</button>`}</div>`).join('')}</div>`:''}
@@ -1322,7 +1325,8 @@ V.utilities=()=>{const td=today();um=um||mk(td);const m=um,hs=homes();
   const btn=(a,t,c)=>`<button class="btn ${c||''}" data-a="${a}">${t}</button>`;
   const done=(t,k)=>`<span class="hint" style="align-self:center;margin:0">✓ ${t}</span><button class="btn sm" data-a="hUn" data-k="${k}">Зняти позначку</button>`;
   const acts=[btn('mSave',rec?'Оновити розрахунок':(ms.length?'Зберегти показники':'Зберегти розрахунок'),'pri')];
-  if(H.role==='rent')acts.push(hm.paidLL?done('Хазяїну сплачено','paidLL'):btn('hPayLL','Сплатити хазяїну'));
+  if(H.role==='rent'){acts.push(hm.paidRent?done('Оренду сплачено','paidRent'):btn('hPayRent','Сплатити оренду'));
+    if(hm.b.ll>0.005)acts.push(hm.paidUtil?done('Комуналку хазяїну сплачено','paidUtil'):btn('hPayUtil','Сплатити комуналку'))}
   if(H.role==='let')acts.push(hm.got?done('Від квартирантів отримано','got'):btn('hGot','Отримано від квартирантів'));
   if(hm.prov>0||H.role==='own')acts.push(hm.paidProv?done('Постачальникам сплачено','paidProv'):btn('hPayProv','Сплатити постачальникам'));
   if(H.role!=='own')acts.push(btn('hCopy',H.role==='let'?'Скопіювати рахунок для квартирантів':'Скопіювати розрахунок'));
@@ -1569,16 +1573,20 @@ const A={
   hNew:()=>homeModal(null),
   hEdit:()=>homeModal(home(uh)),
   goHome:b=>{uh=b.dataset.id;LS.set('uh',uh);um=mk(today());if(location.hash==='#utilities')render();else location.hash='#utilities'},
-  hPayLL:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um),a=payAcc(H),rid=H.id+'|'+um,fx=isFxAcc(a)&&acc(a).cur===(H.cur||'UAH');
-    paidModal({title:'Хазяїну: '+H.name,acc:a,k:'home',lines:[{l:'Оренда',a:hm.rent,c:'Оренда житла',n:'Оренда: '+H.name+' за '+mName(um),rid:rid+'|rent',fa:fx?+H.rent:0},{l:'Комуналка хазяїну',a:hm.b.ll,c:'Комуналка',n:'Комуналка хазяїну: '+H.name+' за '+mName(um),rid:rid+'|ll'}],
-      done:()=>{r.paidLL=true;r.u=Date.now();saveMeters()}})},
+  hPayRent:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um),a=payAcc(H),rid=H.id+'|'+um,fx=isFxAcc(a)&&acc(a).cur===(H.cur||'UAH');
+    paidModal({title:'Оренда: '+H.name,acc:a,k:'home',lines:[{l:'Оренда',a:hm.rent,c:'Оренда житла',n:'Оренда: '+H.name+' за '+mName(um),rid:rid+'|rent',...((H.cur||'UAH')!=='UAH'?{cur:H.cur,fa:+H.rent}:{})}],
+      done:()=>{r.paidRent=true;r.u=Date.now();saveMeters()}})},
+  hPayUtil:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um),a0=payAcc(H),rid=H.id+'|'+um;
+    const a=isFxAcc(a0)?(S.cfg.accs.find(x=>x.type==='debit')||S.cfg.accs.find(x=>x.type==='cash')||acc(a0)).id:a0;
+    paidModal({title:'Комуналка хазяїну: '+H.name,acc:a,k:'home',lines:[{l:'Комуналка хазяїну',a:hm.b.ll,c:'Комуналка',n:'Комуналка хазяїну: '+H.name+' за '+mName(um),rid:rid+'|ll'}],
+      done:()=>{r.paidUtil=true;r.u=Date.now();saveMeters()}})},
   hGot:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um);
     paidModal({title:'Від квартирантів: '+H.name,inc:true,acc:payAcc(H),k:'home',lines:[{a:hm.ten,c:'Здача житла',n:'Від квартирантів: '+H.name+' за '+mName(um),rid:H.id+'|'+um+'|got'}],
       done:()=>{r.got=true;r.u=Date.now();saveMeters()}})},
   hPayProv:()=>{const H=home(uh);if(!H)return;const r=saveRec(H),hm=homeMonth(H,um);
     paidModal({title:'Комуналка: '+H.name,acc:payAcc(H),k:'home',lines:[{a:hm.prov,c:'Комуналка',n:'Комуналка: '+H.name+' за '+mName(um),rid:H.id+'|'+um+'|prov'}],
       done:()=>{r.paidProv=true;r.u=Date.now();saveMeters()}})},
-  hUn:b=>{const r=homeRec(uh,um);if(!r)return;r[b.dataset.k]=false;r.u=Date.now();saveMeters();render();toast('Позначку знято. Запис у витратах чи доходах лишився: за потреби видаліть його в «Історії».')},
+  hUn:b=>{const r=homeRec(uh,um);if(!r)return;const k=b.dataset.k;if(r.paidLL&&(k==='paidRent'||k==='paidUtil')){r.paidLL=false;r.paidRent=r.paidUtil=true}r[k]=false;r.u=Date.now();saveMeters();render();toast('Позначку знято. Запис у витратах чи доходах лишився: за потреби видаліть його в «Історії».')},
   hCopy:()=>{const H=home(uh);if(!H)return;const pr0=prevVals(H),pr=pr0?{v:pr0}:null,v=readVals(),b=utilBill(H,v,pr0,um),rent=rentUAH(H);
     const inc=l=>H.role==='let'?l.w==='bill':H.role==='rent'?l.w==='ll':true,L=[(H.role==='let'?'Рахунок за ':'Розрахунок за ')+mName(um)+': '+H.name,''];
     if(rent)L.push('Оренда: '+((H.cur||'UAH')!=='UAH'?fxAmt(H.rent,H.cur)+' × '+fxRateTxt(fxRate(H.cur))+' = ':'')+fmt(rent,2));
@@ -1897,21 +1905,27 @@ function ftCard(){const L=ftPending();if(!L.length)return '';
   <div class="btns" style="margin-top:6px"><button class="btn sm pri" data-a="ftOk" data-id="${h(p.id)}">Підтвердити</button><button class="btn sm" data-a="ftNo" data-id="${h(p.id)}">Не було</button></div>`).join('')}</div>`}
 // «Отримано» / «Сплачено»: фактична сума може відрізнятися від очікуваної, а запис міг бути вже внесений вручну.
 // o: {title, inc, acc, k, lines:[{l,a,c,n,rid,fa}], done()} — done викликається і коли записали, і коли прив’язали наявний запис.
-function paidModal(o){const inc=o.inc,ty=inc?'i':'e',td=today(),m=mk(td),L=o.lines.filter(x=>x.a>0||o.lines.length===1),exp=sum(L,x=>+x.a||0),cats=new Set(L.map(x=>x.c));
+// Рядок у валюті (x.cur, x.fa): якщо платите з валютного рахунку тієї ж валюти — сума вводиться у валюті.
+const pmCur=(x,id)=>!!(x.cur&&x.cur!=='UAH'&&acc(id)?.type==='fx'&&acc(id).cur===x.cur);
+const pmUAH=x=>+x.a||(x.fa&&x.cur?r2(x.fa*(fxRate(x.cur)||0)):0);
+function paidModal(o){const inc=o.inc,ty=inc?'i':'e',td=today(),m=mk(td),L=o.lines.filter(x=>x.a>0||x.fa>0||o.lines.length===1),exp=sum(L,pmUAH),cats=new Set(L.map(x=>x.c));
   const cands=txOf(m).filter(t=>t.t===ty&&!t.rid&&!t.link&&t.c!==FT&&t.d<=td&&diff(t.d,td)<=20)
     .sort((a,b)=>cats.has(b.c)-cats.has(a.c)||Math.abs(a.a-exp)-Math.abs(b.a-exp)).slice(0,8);
   const best=cands.find(t=>cats.has(t.c)||(exp>0&&Math.abs(t.a-exp)<=exp*.25));
-  modal(o.title,`<p style="margin:0">${inc?'Очікувалось':'Заплановано'} <b>${fmt(exp,exp%1?2:0)}</b>${o.acc?' · '+h(accName(o.acc)):''}.</p>
+  const lab=(x,id)=>(L.length>1?h(x.l):inc?'Скільки надійшло':'Скільки сплачено')+', '+(pmCur(x,id)?CUR[x.cur]:'₴'),val=(x,id)=>pmCur(x,id)?r2(+x.fa):r2(pmUAH(x));
+  modal(o.title,`<p style="margin:0">${inc?'Очікувалось':'Заплановано'} <b>${L.map(x=>x.cur&&x.cur!=='UAH'&&x.fa?fxAmt(x.fa,x.cur):fmt(pmUAH(x),pmUAH(x)%1?2:0)).join(' + ')}</b>${o.acc?' · '+h(accName(o.acc)):''}.</p>
   ${cands.length?`<label class="f">${inc?'Це':'Цей платіж'} вже записано?<select id="mkL"><option value="">Ні, записати зараз</option>${cands.map(t=>`<option value="${h(t.id)}"${t===best?' selected':''}>Так: ${fmt(t.a,t.a%1?2:0)}, ${fd(t.d)} · ${h(t.c)}${t.n?' · '+h(t.n):''}</option>`).join('')}</select></label>`:''}
-  <div id="mkNew" class="mb" style="margin:0"${best?' hidden':''}>${L.map((x,i)=>`<label class="f">${L.length>1?h(x.l):inc?'Скільки надійшло':'Скільки сплачено'}, ₴<input id="mkA${i}" inputmode="decimal" value="${h(r2(+x.a||0))}"></label>`).join('')}
+  <div id="mkNew" class="mb" style="margin:0"${best?' hidden':''}>${L.map((x,i)=>`<label class="f"><span id="mkU${i}">${lab(x,o.acc)}</span><input id="mkA${i}" inputmode="decimal" value="${h(val(x,o.acc))}"></label>`).join('')}
   <label class="f">${inc?'На який рахунок':'З якого рахунку'}<select id="mkAc">${accOpts(o.acc)}</select></label></div>`,
   [{t:inc?'Отримано':'Сплачено',c:'pri',sub:1,f:()=>{const l=fv('mkL');
     if(l){const t=allTx().find(y=>y.id===l);if(t)putTx(t,{...t,k:o.k,rid:L[0].rid})}
     else{const v=L.map((x,i)=>num(fv('mkA'+i)));if(!v.some(a=>a>0))return $('#mkA0').focus();
-      L.forEach((x,i)=>{const a=Math.round(v[i]*100)/100;if(!(a>0))return;const tt={id:uid(),t:ty,a,c:x.c,acc:fv('mkAc'),d:td,n:x.n,k:o.k,rid:x.rid};
-        if(x.fa&&a===r2(+x.a)&&fv('mkAc')===o.acc)tt.fa=x.fa;addTx(tt,true)})}
+      L.forEach((x,i)=>{const id=fv('mkAc');let a=Math.round(v[i]*100)/100;if(!(a>0))return;let fa=0;
+        if(pmCur(x,id)){fa=a;a=r2(fa*(fxRate(x.cur)||fxAvg(acc(id))||fxBuy(x.cur)?.v||0))||fa}
+        const tt={id:uid(),t:ty,a,c:x.c,acc:id,d:td,n:x.n,k:o.k,rid:x.rid};if(fa)tt.fa=fa;addTx(tt,true)})}
     if(o.done)o.done();close();render();toast(inc?'Дохід позначено':'Платіж позначено')}}]);
-  if($('#mkL'))$('#mkL').onchange=()=>{$('#mkNew').hidden=!!fv('mkL')}}
+  if($('#mkL'))$('#mkL').onchange=()=>{$('#mkNew').hidden=!!fv('mkL')};
+  $('#mkAc').onchange=()=>{const id=fv('mkAc');L.forEach((x,i)=>{if(!x.cur)return;$('#mkU'+i).innerHTML=lab(x,id);$('#mkA'+i).value=val(x,id)})}}
 function markModal(k,x){const inc=k==='inc';paidModal({title:x.name,inc,acc:x.acc,k,lines:[{a:+x.amount||0,c:x.cat||(inc?'Зарплата':'Інше'),n:x.name,rid:x.id}]})}
 function ftModal(from,p){const want=p.t==='e'?'i':'e',cands=allTx().filter(t=>t.c===FT&&t.t===want&&!t.link&&Math.abs(diff(t.d,p.d))<=7);
   const ac=acc(LS.get('lastAcc'))?LS.get('lastAcc'):(S.cfg.accs.find(a=>a.type!=='credit')||S.cfg.accs[0])?.id;
