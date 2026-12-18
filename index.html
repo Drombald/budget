@@ -377,7 +377,9 @@ function plan(){
 const FLD={on:false,mode:'share',split:'half',day:1,pct:{},mon:0,noLim:['Транспорт'],u:0};
 const famCfg=()=>S.cfg.fam||(S.cfg.fam={...FLD});
 // Категорії поза лімітом (напр. «Транспорт» — місячний проїзний): як регулярні платежі — у витратах місяця є, денний і місячний ліміт не зменшують.
-const offLim=t=>(famCfg().noLim||[]).includes(t.c);
+const HOUSE_C=['Комуналка','Оренда житла'];// житло завжди поза лімітом, як і кнопки на вкладці «Житло»
+const noLimC=c=>HOUSE_C.includes(c)||(famCfg().noLim||[]).includes(c);
+const offLim=t=>noLimC(t.c);
 const inLim=t=>isVar(t)&&!isCCInt(t)&&!offLim(t);
 const famSpendable=t=>inLim(t)&&t.c!==FT&&t.c!=='Погашення кредиту';
 const monLim=()=>{const F=famCfg();return F.on&&+F.mon>0?+F.mon:0};
@@ -627,7 +629,7 @@ function insights(){
   for(const r of c.rec){const d=dayIn(m,r.day);if(d<td&&!paid('rec',r.id))out.push({l:'w',t:`Не позначено оплату «${h(r.name)}» (до ${fd(d)}).`})}
   const prevMs=[1,2,3].map(k=>addM(m,-k)).filter(x=>txOf(x).length);
   if(prevMs.length){const frac=P.day/P.D;
-    for(const cat of c.exp){if((famCfg().noLim||[]).includes(cat))continue;const s=sum(tx.filter(t=>isVar(t)&&t.c===cat),t=>t.a);if(!s)continue;
+    for(const cat of c.exp){if(noLimC(cat))continue;const s=sum(tx.filter(t=>isVar(t)&&t.c===cat),t=>t.a);if(!s)continue;
       const A=sum(prevMs,x=>sum(txOf(x).filter(t=>isVar(t)&&t.c===cat),t=>t.a))/prevMs.length;const E=A*frac;
       if(A>0&&s>E*1.3&&s-E>300)out.push({l:'y',t:`${h(cat)}: уже ${fmt(s)}, а зазвичай на цю дату близько ${fmt(E)} (+${pct(s,E)}%).${s>A?' Це вже більше, ніж за весь звичайний місяць.':''}`})}}
   const from30=addDays(td,-30),grp={};
@@ -1417,8 +1419,8 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   <p class="hint">Оренда, кредит, підписки, зв’язок: резервуються з денного ліміту.</p><div class="list">${c.rec.map(x=>line(x,'recEdit')).join('')||'<p class="empty">Платежів немає.</p>'}</div><div class="btns"><button class="btn" data-a="recEdit">Додати платіж</button></div>`)+
   det('s-fam','Сімейний ліміт'+sm(famCfg().on?'спільний котел':'вимкнено'),famSetHTML())+
   det('s-cats','Категорії'+sm(c.exp.length+' витрат · '+c.inc.length+' доходів'),`<div class="grid" style="margin-top:0"><label class="f">Витрати (по одній на рядок)<textarea id="cExp">${h(c.exp.join('\n'))}</textarea></label><label class="f">Доходи<textarea id="cInc">${h(c.inc.join('\n'))}</textarea></label></div><div class="btns"><button class="btn pri" data-a="catSave">Зберегти категорії</button></div>
-  <h3 style="margin:12px 0 4px">Поза лімітом</h3><p class="hint" style="margin-top:0">Відмічені категорії — як регулярні платежі: у витратах місяця є, але «Можна витратити сьогодні» і місячний ліміт не зменшують. Наприклад, «Транспорт», якщо у вас проїзний (таксі записуйте в «Таксі»). Однаково на обох телефонах.</p>
-  <div class="mb">${c.exp.filter(x=>x!==FT&&x!=='Погашення кредиту'&&x!==FEE).map(x=>`<label class="ck"><input type="checkbox" data-nl="${h(x)}"${(famCfg().noLim||[]).includes(x)?' checked':''}> ${h(x)}</label>`).join('')}</div>`)+
+  <h3 style="margin:12px 0 4px">Поза лімітом</h3><p class="hint" style="margin-top:0">Відмічені категорії — як регулярні платежі: у витратах місяця є, але «Можна витратити сьогодні» і місячний ліміт не зменшують. Наприклад, «Транспорт», якщо у вас проїзний (таксі записуйте в «Таксі»). Однаково на обох телефонах. «Комуналка» і «Оренда житла» поза лімітом завжди.</p>
+  <div class="mb">${c.exp.filter(x=>x!==FT&&x!=='Погашення кредиту'&&x!==FEE&&!HOUSE_C.includes(x)).map(x=>`<label class="ck"><input type="checkbox" data-nl="${h(x)}"${(famCfg().noLim||[]).includes(x)?' checked':''}> ${h(x)}</label>`).join('')}</div>`)+
   det('s-top','Головний екран «Сьогодні»',`<p class="hint" style="margin-top:0">Що показувати в жовтій панелі. Налаштування лише для цього телефона.</p><div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>`)+
   (AB?det('s-notif','Сповіщення й віджет',notifHTML().replace(/<h2>/g,'<h3 style="margin:10px 0 4px">').replace(/<\/h2>/g,'</h3>')):'')+
   det('s-backup','Резервна копія'+sm((VK?'пароль ✓':'без пароля')+' · '+(lb?dd(lb):'копії ще не було')),`<p class="hint" style="margin-top:0">Копія зашифрована вашим паролем. В одному файлі ваші дані і захищена копія даних іншої людини. Пароль сам визначить, чиї дані повернути.</p>
