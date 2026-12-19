@@ -1759,7 +1759,7 @@ function bankParse(ev){
   if(/^(покупка|оплата|списання|списание|зарахування|зачисление|переказ|перевод)$/i.test(merchant))merchant='';
   return{amount:amt.v,cur:amt.cur,dir,unsure,merchant,hint,bank:pbank,pbank:bank,cardLast4:l4,balance:bal?bal.v:null,ts:+ev.ts||Date.now(),pkg,key:ev.key||'',pat:bkPat(stripEmo(title))}}
 // рахунок для події: вивчена картка → вивчений банк → рахунок того ж банку (поле bank або назва) → останній
-function bkAcc(p,B){const k=p.pkg+'|'+p.cardLast4;if(p.cardLast4&&acc(B.cards[k]))return[B.cards[k],1];if(acc(B.cards[p.pkg+'|']))return[B.cards[p.pkg+'|'],1];
+function bkAcc(p,B){const k=p.pkg+'|'+p.cardLast4;if(p.cardLast4&&acc(B.cards[k]))return[B.cards[k],1];{const n4=p.cardLast4&&S.cfg.accs.find(a=>a.name.includes(p.cardLast4));if(n4)return[n4.id,1]}if(acc(B.cards[p.pkg+'|']))return[B.cards[p.pkg+'|'],1];
   const pre=(BKP[p.pkg]||[])[1],nm=String(p.bank||'').toLowerCase().split(/\s+/)[0];
   const a=S.cfg.accs.find(a=>pre&&a.bank===pre&&a.type!=='credit')||S.cfg.accs.find(a=>pre&&a.bank===pre)||(nm.length>2&&S.cfg.accs.find(a=>a.name.toLowerCase().includes(nm)));
   if(a)return[a.id,0];const l=LS.get('lastAcc');return[acc(l)?l:(S.cfg.accs.find(x=>x.type==='debit')||S.cfg.accs[0])?.id,0]}
