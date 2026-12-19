@@ -609,6 +609,7 @@ function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):ca
 
 function insights(){
   const P=plan(),td=P.td,m=P.m,c=S.cfg,out=[];
+  if(apkOld())out.push({l:'y',t:`Є нова версія застосунку ${APK.v}. <a class="btn sm" href="moi-biudzhet.apk?v=${APK.v}">Оновити</a>`});
   {const n=bkPend().length;if(n)out.push({l:'y',t:`Автозаписи з банків чекають перевірки: ${n}. <button class="btn sm" data-a="bkRev">Перевірити</button>`})}
   for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<td)out.push({l:'w',t:`Не позначено платіж «${h(L.name)}» ${fmt(lc.next.a)} (до ${fd(lc.next.d)}). Вкладка «Рахунки» → «Оплачено».`})}
   for(const a of c.accs)if(isLiq(a)&&(BAL[a.id]||0)<-0.5)out.push({l:'w',t:`«${h(a.name)}» у мінусі: ${fmt(BAL[a.id])}. Так не буває: найімовірніше, дохід чи переказ записано не на той рахунок. Вкладка «Рахунки» → натисніть на рахунок, щоб побачити, де він пішов у мінус.`});
@@ -1411,7 +1412,7 @@ const rv=x=>x==null||x===''?'?':nf(x);
 V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="${h(x.id)}"><div class="l"><div class="t">${h(x.name)}</div><div class="s">${h(x.day)} числа · ${h(accName(x.acc))}${x.cat?' · '+h(x.cat):''}</div></div><div class="v">${fmt(+x.amount)}</div></div>`;
   const lb=LS.get('lastBk'),held=[S.myCopy,...Object.values(S.vaults)].filter(Boolean),dd=x=>fd(ds(new Date(x)));
   const sm=x=>`<small>${x}</small>`;
-  return `<h2>Ще</h2>`+
+  return `<h2>Ще</h2>`+apkHTML()+
   det('s-sync','Цей телефон і синхронізація'+sm(cloudOn()?'автосинхронізація ✓':ME.last?'синхр. '+fd(ds(new Date(ME.last))):'ще не було'),`<div class="grid" style="margin-top:0"><label class="f">Ваше ім’я (видно в записах)<input id="meN" value="${h(ME.name)}"></label>
   <label class="f">Якщо запис змінили на обох телефонах одночасно, перемагає<select id="meR">${opt([['host','версія цього телефона'],['guest','версія іншого телефона']],ME.role)}</select></label></div>
   <div class="btns"><button class="btn" data-a="meSave">Зберегти</button><button class="btn${cloudOn()?'':' pri'}" data-a="syncWifi">Синхронізувати через Wi-Fi</button></div>${cloudHTML()}
@@ -1669,6 +1670,11 @@ addEventListener('hashchange',()=>{if(location.hash==='#backup'){history.replace
 
 /* ---------- Android-застосунок: віджет і сповіщення (лише якщо сторінка відкрита в застосунку) ---------- */
 const AB=window.AndroidBridge||null;let abT=null;
+// Остання версія APK на сайті: b — версія моста (AndroidBridge.version()), яку вона повертає. Підняти разом з новим APK.
+const APK={v:'1.4',b:3};
+const apkOld=()=>{if(!AB)return false;let v=0;try{v=+(AB.version&&AB.version())||1}catch(e){v=1}return v<APK.b};
+// Посилання на .apk застосунок відкриває в браузері, а той завантажує файл.
+const apkHTML=()=>apkOld()?`<div class="box" style="margin:0 0 10px"><b>Є нова версія застосунку ${APK.v}</b><div class="btns"><a class="btn pri" href="moi-biudzhet.apk?v=${APK.v}">Завантажити й оновити</a></div><p class="hint" style="margin:0">Відкриється браузер і завантажить файл. Відкрийте його й натисніть «Оновити»: дані збережуться.</p></div>`:'';
 const NDEF={fx:true,time:'10:00',backup:true,rentPay:true,rentGet:true,card:true,meters:true,rec:true,inc:true,daily:false,dailyTime:'21:00',sync:false};
 const NL={fx:'Курс валют щодня (якщо оренда в $ чи €): чи вигідно сьогодні купувати',backup:'Резервна копія раз на місяць',rentPay:'Оплата хазяїну',rentGet:'Оплата від квартирантів',card:'Кінець пільгового періоду кредитки (за 3 дні і в останній день)',meters:'Час подати показники лічильників',rec:'Регулярні платежі',inc:'Очікувані доходи (зарплата тощо)',daily:'Щодня: «Запишіть сьогоднішні витрати»',sync:'Щонеділі: «Синхронізуйте телефони»'};
 const nset=()=>Object.assign({},NDEF,LS.get('notif')||{});
