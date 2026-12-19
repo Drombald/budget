@@ -1724,7 +1724,7 @@ const BKP={'com.ftband.mono':['monobank','mono'],'ua.privatbank.ap24':['Privat24
 const BK_WALLET='com.google.android.apps.walletnfcrel';
 const BKEMO=[['🚕','Таксі'],['🛒','Продукти'],['🍔','Кафе'],['🍕','Кафе'],['☕','Кафе'],['🍽','Кафе'],['🚌','Транспорт'],['🚇','Транспорт'],['🚆','Транспорт'],['💊','Здоров’я'],['🏥','Здоров’я'],
   ['👕','Одяг'],['👗','Одяг'],['🎬','Розваги'],['🎮','Розваги'],['📱','Зв’язок'],['⛽','Авто'],['🚗','Авто'],['🏠','Дім'],['🎁','Подарунки'],['💡','Комуналка']];
-const bkSet=()=>Object.assign({on:true,rules:{},cards:{},ign:[]},LS.get('bank')||{});
+const bkSet=()=>Object.assign({on:true,rules:{},cards:{},ign:[],dirs:{}},LS.get('bank')||{});
 const bkSave=B=>LS.set('bank',B);
 const bkMerchKey=m=>String(m||'').toLowerCase().replace(/[^a-zа-яіїєґ]+/gi,' ').trim();
 const bkPat=s=>String(s||'').replace(/\d[\d\s.,]*/g,'#').replace(/\s+/g,'').toLowerCase();
@@ -1769,7 +1769,7 @@ const bkAuto=()=>allTx().filter(t=>t.auto&&t.src);
 function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
   const raw=(LS.get('bankRaw')||[]).filter(r=>Date.now()-(r.ts||0)<7*864e5);let n=0;
   for(const ev of evs.sort((a,b)=>(a.ts||0)-(b.ts||0))){if(BK_OTP.test([ev.title,ev.text,ev.big].join(' ')))continue;// коди не зберігаємо навіть у журналі
-    if(ev.src==='shot'||ev.src==='file'){const r={pkg:ev.pkg,ts:ev.ts||Date.now(),key:ev.key,src:ev.src,title:ev.src==='shot'?'📷 скриншот':'📄 '+(ev.name||'виписка'),text:String(ev.text||'').slice(0,3000),r:''};raw.push(r);
+    if(ev.src==='shot'||ev.src==='file'){const r={pkg:ev.pkg,ts:ev.ts||Date.now(),key:ev.key,src:ev.src,title:ev.src==='shot'?'📷 скриншот':'📄 '+(ev.name||'виписка'),text:(ev.lines&&ev.lines.length?ev.lines.map(l=>l[0]+(l[5]==='g'?' [зелений]':l[5]==='r'?' [червоний]':'')).join('\n'):String(ev.text||'')).slice(0,3000),r:''};raw.push(r);
       try{if(ev.src==='shot')n+=shotImport(ev,B,r);else stmtImport(ev,r)}catch(e){r.r='помилка розбору'}continue}
     const r={...ev,r:'skip'};raw.push(r);
     if(B.on===false){r.r='off';continue}
@@ -1787,6 +1787,7 @@ function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
     // вхідний і вихідний рух на ту саму суму між своїми рахунками (≤ 10 хв) → переказ між рахунками
     const pair=AT.find(t=>!t.chk&&t.src.v===p.amount&&near(t,10)&&t.acc!==ac&&(p.dir==='in'?t.t==='e':t.t==='i'&&p.dir!=='in'));
     if(pair){const from=p.dir==='in'?pair.acc:ac,to=p.dir==='in'?ac:pair.acc;const nw={...pair,t:'x',acc:from,to,n:'Переказ між рахунками'};delete nw.c;putTx(pair,nw);r.r='переказ';n++;continue}
+    {const dr=B.dirs[bkMerchKey(p.merchant)];if(dr&&p.dir!=='transfer'){p.dir=dr==='i'?'in':'out';p.unsure=false}}
     const isIn=p.dir==='in',[c,cs]=catOf(p.merchant,p.dir,p.hint);
     const t={id:uid(),t:isIn?'i':'e',a:r2(p.cur==='UAH'||!fxRate(p.cur)?p.amount:p.amount*fxRate(p.cur)),c,acc:ac,d,n:p.merchant||(p.dir==='transfer'?'Переказ':''),auto:1,chk:0,
       src:{p:p.pkg,b:p.pbank,m:p.merchant,l4:p.cardLast4,v:p.amount,cur:p.cur,ts:p.ts,k:p.key,ok:sure,dir:p.dir,u:p.unsure?1:0,cat:cs}};
@@ -1820,6 +1821,7 @@ function bkConfirm(id){const t=bkFind(id);if(!t)return;const box=document.queryS
   const nw={...t,chk:1};if(box){const a=num(q('.bkA').value);if(a>0)nw.a=r2(a);if(q('.bkAc'))nw.acc=q('.bkAc').value;
     if(t.t==='x'){nw.to=q('.bkTo').value}else{nw.t=q('.bkT').value;nw.c=q('.bkC').value}}
   if(nw.t!=='x'){const mk_=bkMerchKey(t.src.m);if(mk_&&nw.t==='e'&&(nw.c!==t.c||B.rules[mk_]))B.rules[mk_]=nw.c;
+    if(mk_&&t.t!=='x'&&(nw.t!==t.t||B.dirs[mk_]))B.dirs[mk_]=nw.t;
     if(nw.acc!==t.acc||!t.src.ok){B.cards[t.src.p+'|'+(t.src.l4||'')]=nw.acc;if(!t.src.l4||!B.cards[t.src.p+'|'])B.cards[t.src.p+'|']=nw.acc}}
   nw.src={...t.src,ok:1};bkSave(B);putTx(t,nw)}
 Object.assign(A,{
@@ -1833,16 +1835,16 @@ Object.assign(A,{
     delTx(t);bankReview();toast(b.dataset.ign?'Видалено. Схожі сповіщення більше не записуватимуться':'Видалено')},
   bkAccess:()=>{AB&&AB.openBankAccess&&AB.openBankAccess()},
   bkRaw:()=>{const R=(LS.get('bankRaw')||[]).filter(r=>Date.now()-(r.ts||0)<7*864e5).slice().reverse();
-    modal('Сирі події за 7 днів',`<p class="hint" style="margin-top:0">Що застосунок отримав від банків і що з цим зробив. Зберігається лише на цьому телефоні 7 днів.</p>`+
-      (R.length?R.slice(0,150).map(r=>`<div class="box" style="margin:0 0 6px;padding:6px 8px;font-size:13px"><div class="sub" style="margin:0">${new Date(r.ts).toLocaleString('uk-UA')} · ${h((BKP[r.pkg]||[r.pkg])[0])} · <b>${h(r.r||'')}</b></div>${h(r.title||'')}<br>${h(r.text||'')}${r.big?'<br>'+h(r.big):''}</div>`).join(''):'<p class="empty">Подій ще не було.</p>')+
+    modal('Сирі події за 7 днів',`<p class="hint" style="margin-top:0">Що застосунок отримав від банків і що з цим зробив. Зберігається лише на цьому телефоні 7 днів. Версія застосунку: ${h(({2:'1.3',3:'1.4',4:'1.5',5:'1.6'})[+(AB&&AB.version&&AB.version())]||'?')}.</p>`+
+      (R.length?R.slice(0,150).map(r=>`<div class="box" style="margin:0 0 6px;padding:6px 8px;font-size:13px"><div class="sub" style="margin:0">${new Date(r.ts).toLocaleString('uk-UA')} · ${h((BKP[r.pkg]||[r.pkg])[0])} · <b>${h(r.r||'')}</b></div>${h(r.title||'')}<br><span style="white-space:pre-line">${h(r.text||'')}</span>${r.big?'<br>'+h(r.big):''}</div>`).join(''):'<p class="empty">Подій ще не було.</p>')+
       `<div class="btns"><button type="button" class="btn sm" data-a="bkTest">Тестова подія</button></div>`,[{t:'Закрити',f:close}])},
   bkTest:()=>{bankProcess([{pkg:'com.ftband.mono',ts:Date.now(),key:'test|'+Date.now(),title:'🚕 252.00₴',text:'Uklon 🪫 Баланс 78.00₴'}]);close();render();bankReview()},
-  bkRuleDel:b=>{const B=bkSet(),[k,v]=[b.dataset.k,b.dataset.v];if(k==='r')delete B.rules[v];else if(k==='c')delete B.cards[v];else B.ign=B.ign.filter(x=>x!==v);bkSave(B);render()}});
+  bkRuleDel:b=>{const B=bkSet(),[k,v]=[b.dataset.k,b.dataset.v];if(k==='r')delete B.rules[v];else if(k==='c')delete B.cards[v];else if(k==='d')delete B.dirs[v];else B.ign=B.ign.filter(x=>x!==v);bkSave(B);render()}});
 document.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.bkon!=null){const B=bkSet();B.on=t.checked;bkSave(B);toast('Збережено')}
   if(t.dataset.bkapp!=null&&AB&&AB.setBankApps){let L=[];try{L=JSON.parse(AB.bankApps()||'[]')}catch(x){}const s=new Set(L);t.checked?s.add(t.dataset.bkapp):s.delete(t.dataset.bkapp);AB.setBankApps(JSON.stringify([...s]))}});
 function bankSetHTML(){if(!AB||!AB.takeBankEvents)return '';const B=bkSet(),ok=AB.bankAccess();let inst=[],on=[];try{inst=JSON.parse(AB.installedBankApps()||'[]');on=JSON.parse(AB.bankApps()||'[]')}catch(e){}
-  const rl=[...Object.entries(B.rules).map(([m,c])=>['r',m,m+' → '+c]),...Object.entries(B.cards).map(([k,a])=>{const[p,l]=k.split('|');return['c',k,((BKP[p]||[p])[0])+(l?' ••'+l:'')+' → '+accName(a)]}),...B.ign.map(x=>['i',x,'не записувати: '+((BKP[x.split('|')[0]]||[''])[0])+' «'+x.split('|').slice(1).join('|')+'»'])];
+  const rl=[...Object.entries(B.rules).map(([m,c])=>['r',m,m+' → '+c]),...Object.entries(B.cards).map(([k,a])=>{const[p,l]=k.split('|');return['c',k,((BKP[p]||[p])[0])+(l?' ••'+l:'')+' → '+accName(a)]}),...Object.entries(B.dirs||{}).map(([m,d])=>['d',m,m+' → '+(d==='i'?'дохід':'витрата')]),...B.ign.map(x=>['i',x,'не записувати: '+((BKP[x.split('|')[0]]||[''])[0])+' «'+x.split('|').slice(1).join('|')+'»'])];
   return `<p class="hint" style="margin-top:0">Застосунок читає сповіщення лише вибраних банків і сам записує витрати й доходи. Нічого не надсилається з телефона. Нові автозаписи покажуться для перевірки.</p>
   <label class="ck"><input type="checkbox" data-bkon${B.on!==false?' checked':''}> Автозапис увімкнено</label>
   <p>Доступ до сповіщень: ${ok?'<span class="pos">надано</span>':'<span class="neg">не надано</span>'}</p>${ok?'':'<div class="btns"><button class="btn pri" data-a="bkAccess">Дати доступ</button></div>'}
@@ -1913,7 +1915,7 @@ function shotParse(ev){const R=shotRows(ev),txt=R.map(r=>r.t).join('\n'),base=ds
     const dIn=r.t.match(/(\d{2})\.(\d{2})\.(\d{4})/);
     // monobank не ставить знак: надходження — зелені цифри (колір рядка дає телефон, APK 1.6+)
     const col=([...r.p].reverse().find(q=>amtsIn(q.t).length)||{}).c||'';
-    ops.push({v:x.v,cur:x.cur,dir:x.sign==='+'||col==='g'?'in':x.sign||col==='r'?'out':W_IN.test(r.t)||/^(від|от)[:\s]/i.test(m)?'in':'out',m:cleanM(m).slice(0,40),d:dIn?dIn[3]+'-'+dIn[2]+'-'+dIn[1]:day,tm})}
+    ops.push({sg:x.sign,col,v:x.v,cur:x.cur,dir:x.sign==='+'||col==='g'?'in':x.sign||col==='r'?'out':W_IN.test(r.t)||/^(від|от)[:\s]/i.test(m)?'in':'out',m:cleanM(m).slice(0,40),d:dIn?dIn[3]+'-'+dIn[2]+'-'+dIn[1]:day,tm})}
   return{kind,pkg,bank,ops,bals}}
 // категорія: вивчене правило → член сім’ї → емодзі → словник → «Інше»
 const KW_DEF='атб, сільпо, сильпо, novus, ашан, фора, варус, metro → Продукти\nuklon, bolt, uber → Таксі\nwog, okko, socar, upg, shell → Пальне\nкиївстар, київстар, kyivstar, lifecell, vodafone → Зв’язок\nнова пошта, новая почта, nova poshta → Доставка\nанц, подорожник, аптека, apteka → Здоров’я\nsteam, google play, apple, netflix, spotify, youtube → Розваги\nкомунал, енерго, энерго, газ, вода, водоканал → Комуналка';
@@ -1937,7 +1939,7 @@ function findSame(op,ac,uah){const near=(d,n)=>Math.abs(diff(d,op.d))<=n,L=allTx
   return maybe.length?{st:'?',t:maybe[0]}:{st:'+'}}
 function shotImport(ev,B,raw){const P=shotParse(ev),res=[];raw.kind=P.kind;
   if(P.kind==='bal'){const R=P.bals.map(b=>{const a=bkBalAcc(P.pkg,b);return{...b,acc:a?.id||''}});LS.set('bankRecon',{ts:ev.ts||Date.now(),bank:P.bank,pkg:P.pkg,items:R});raw.r='баланси: '+R.length;return 0}
-  let n=0;for(const op of P.ops){op.pkg=P.pkg;const[ac,sure]=bkAcc({pkg:P.pkg,cardLast4:'',bank:P.bank},B),uah=r2(op.cur==='UAH'||!fxRate(op.cur)?op.v:op.v*fxRate(op.cur));
+  let n=0;for(const op of P.ops){op.pkg=P.pkg;{const dr=!op.sg&&B.dirs[bkMerchKey(op.m)];if(dr)op.dir=dr==='i'?'in':'out'}const[ac,sure]=bkAcc({pkg:P.pkg,cardLast4:'',bank:P.bank},B),uah=r2(op.cur==='UAH'||!fxRate(op.cur)?op.v:op.v*fxRate(op.cur));
     const f=findSame(op,ac,uah);res.push({m:op.m,a:op.v,cur:op.cur,d:op.d,st:f.st,dir:op.dir});if(f.st==='є')continue;
     const[c,cs]=catOf(op.m,op.dir,'');const ts=pd(op.d).getTime()+(op.tm?(+op.tm.split(':')[0]*36e5)+(+op.tm.split(':')[1]*6e4):12*36e5);
     const t={id:uid(),t:op.dir==='in'?'i':'e',a:uah,c,acc:ac,d:op.d,n:op.m,auto:1,chk:0,src:{p:P.pkg||'shot',b:P.bank,m:op.m,v:op.v,cur:op.cur,ts,nt:op.tm?0:1,ok:sure&&!!P.pkg,shot:1,cat:cs,maybe:f.st==='?'?f.t.id:''}};
