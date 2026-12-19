@@ -1467,7 +1467,9 @@ function modal(title,body,btns){$('#mdl').innerHTML=`<div class="sheet" role="di
   for(const b of btns){const e=document.createElement('button');e.type=b.sub?'submit':'button';e.className='btn '+(b.c||'');e.textContent=b.t;if(!b.sub)e.onclick=()=>b.f(e);$('#mbtn').append(e)}
   const sb=btns.find(b=>b.sub);$('#mf').onsubmit=ev=>{ev.preventDefault();sb&&sb.f()};
   $('#mdl').hidden=false;setTimeout(()=>$('#mf input:not([type=hidden]),#mf select')?.focus(),30)}
-const close=()=>{syncStop();$('#mdl').hidden=true;$('#mdl').innerHTML='';if(pending)render()};
+const close=()=>{syncStop();$('#mdl').hidden=true;$('#mdl').innerHTML='';if(pending)render();
+  // після ✎ з вікна «Нові автозаписи» повертаємось до нього, а не губимо решту записів
+  if(window.__bkBack)setTimeout(()=>{if($('#mdl').hidden&&window.__bkBack){window.__bkBack=false;bankReview()}},80)};
 const fv=id=>$('#'+id)?.value??'';
 const opt=(list,v)=>list.map(([k,l])=>`<option value="${h(k)}"${k===v?' selected':''}>${h(l)}</option>`).join('');
 const accOpts=v=>opt(S.cfg.accs.map(a=>[a.id,a.name]),v);
@@ -1824,7 +1826,7 @@ Object.assign(A,{
   bkRev:()=>{bkShown=Date.now();bankReview()},
   bkOk:b=>{bkConfirm(b.dataset.id);bankReview()},
   bkSame:b=>{const t=bkFind(b.dataset.id);if(!t)return;delTx(t);bankReview();toast('Новий запис видалено')},
-  bkEd:b=>{const t=bkFind(b.dataset.id);if(!t)return;bkConfirm(t.id);txModal({...bkFind(t.id)},false)},
+  bkEd:b=>{const t=bkFind(b.dataset.id);if(!t)return;bkConfirm(t.id);window.__bkBack=true;txModal({...bkFind(t.id)},false)},
   bkDel:b=>{const w=b.parentElement,id=h(b.dataset.id);w.innerHTML=`<button type="button" class="btn sm dng" data-a="bkDel1" data-id="${id}">Видалити</button><button type="button" class="btn sm dng" data-a="bkDel1" data-ign="1" data-id="${id}">Це не транзакція: не записувати схожі</button><button type="button" class="btn sm" data-a="bkRev">Скасувати</button>`},
   bkDel1:b=>{const t=bkFind(b.dataset.id);if(!t)return;
     if(b.dataset.ign){const B=bkSet(),raw=(LS.get('bankRaw')||[]).find(r=>r.tx===t.id),p=raw&&bankParse(raw);if(p&&!B.ign.includes(p.pkg+'|'+p.pat)){B.ign.push(p.pkg+'|'+p.pat);bkSave(B)}}
