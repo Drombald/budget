@@ -609,6 +609,7 @@ function homeMonth(H,m){const rec=homeRec(H.id,m),b=rec?billOf(rec.lines||[]):ca
 
 function insights(){
   const P=plan(),td=P.td,m=P.m,c=S.cfg,out=[];
+  {const n=bkPend().length;if(n)out.push({l:'y',t:`Автозаписи з банків чекають перевірки: ${n}. <button class="btn sm" data-a="bkRev">Перевірити</button>`})}
   for(const L of loans()){const lc=loanCalc(L);if(lc.next&&lc.next.d&&lc.next.d<td)out.push({l:'w',t:`Не позначено платіж «${h(L.name)}» ${fmt(lc.next.a)} (до ${fd(lc.next.d)}). Вкладка «Рахунки» → «Оплачено».`})}
   for(const a of c.accs)if(isLiq(a)&&(BAL[a.id]||0)<-0.5)out.push({l:'w',t:`«${h(a.name)}» у мінусі: ${fmt(BAL[a.id])}. Так не буває: найімовірніше, дохід чи переказ записано не на той рахунок. Вкладка «Рахунки» → натисніть на рахунок, щоб побачити, де він пішов у мінус.`});
   {const old=c.accs.filter(a=>isLiq(a)&&allTx().some(t=>(t.acc===a.id||t.to===a.id)&&diff(t.d,td)<=7&&t.d<=td)&&(!a.rc||diff(a.rc.d,td)>7));
@@ -1422,6 +1423,7 @@ V.setup=()=>{const c=S.cfg,line=(x,a)=>`<div class="it" data-a="${a}" data-id="$
   <h3 style="margin:12px 0 4px">Поза лімітом</h3><p class="hint" style="margin-top:0">Відмічені категорії — як регулярні платежі: у витратах місяця є, але «Можна витратити сьогодні» і місячний ліміт не зменшують. Наприклад, «Транспорт», якщо у вас проїзний (таксі записуйте в «Таксі»). Однаково на обох телефонах. «Комуналка» і «Оренда житла» поза лімітом завжди.</p>
   <div class="mb">${c.exp.filter(x=>x!==FT&&x!=='Погашення кредиту'&&x!==FEE&&!HOUSE_C.includes(x)).map(x=>`<label class="ck"><input type="checkbox" data-nl="${h(x)}"${(famCfg().noLim||[]).includes(x)?' checked':''}> ${h(x)}</label>`).join('')}</div>`)+
   det('s-top','Головний екран «Сьогодні»',`<p class="hint" style="margin-top:0">Що показувати в жовтій панелі. Налаштування лише для цього телефона.</p><div class="mb">${Object.entries(TOPI).map(([k,l])=>`<label class="ck"><input type="checkbox" data-ti="${k}"${topOn(k)?' checked':''}> ${h(l)}</label>`).join('')}</div>`)+
+  (AB&&AB.takeBankEvents?det('s-bank','Автозапис з банків'+sm(bkSet().on===false?'вимкнено':AB.bankAccess()?'увімкнено':'немає доступу'),bankSetHTML()):'')+
   (AB?det('s-notif','Сповіщення й віджет',notifHTML().replace(/<h2>/g,'<h3 style="margin:10px 0 4px">').replace(/<\/h2>/g,'</h3>')):'')+
   det('s-backup','Резервна копія'+sm((VK?'пароль ✓':'без пароля')+' · '+(lb?dd(lb):'копії ще не було')),`<p class="hint" style="margin-top:0">Копія зашифрована вашим паролем. В одному файлі ваші дані і захищена копія даних іншої людини. Пароль сам визначить, чиї дані повернути.</p>
    <div class="box"><table><tbody><tr><td>Пароль копії</td><td class="n">${VK?'<span class="pos">встановлено</span>':'<span class="neg">не встановлено</span>'}</td></tr>
@@ -1702,7 +1704,139 @@ function abImport(){if(!AB)return;let a=[];try{a=JSON.parse(AB.takePending()||'[
   if(!a.length)return;const ac=acc(LS.get('lastAcc'))?LS.get('lastAcc'):(S.cfg.accs.find(x=>x.type!=='credit')||S.cfg.accs[0])?.id;
   for(const p of a)addTx({id:uid(),t:'e',a:Math.round(num(p.a)*100)/100,c:p.c,acc:ac,d:ds(new Date(p.ts||Date.now())),n:p.n||''},true);
   render();toast('З віджета додано записів: '+a.length)}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded){abImport();if(AB)abSync();if(fxNeed())fxRefresh()}});
+/* ---------- автозапис з банківських сповіщень (Android 1.4+) ----------
+   Android лише складає сирі сповіщення вибраних банків у чергу; розбір тут, щоб правила оновлювались без нового APK.
+   Сирі тексти (з балансами) лежать лише в localStorage 'bankRaw' 7 днів, у записи й синхронізацію не потрапляють. */
+const BKP={'com.ftband.mono':['monobank','mono'],'ua.privatbank.ap24':['Privat24','privat'],'ua.novapay.novapaymobile':['NovaPay','novapay'],
+  'ua.izibank.app':['izibank','izi'],'ua.com.abank':['А-Банк','abank'],'ua.oschadbank.flumo':['Ощад','oschad'],'ua.monvel.bankalliance':['Банк Альянс','alliance'],
+  'com.fuib.android.spot.online':['ПУМБ','pumb'],'ua.ideabank.obank':['O.Bank','obank'],'online.kapowai.online.kapowai.poltavabank':['Полтава-банк',''],
+  'com.ua.mtb.bank':['МТБ',''],'com.bank.vr':['Банк Вос(т)ок','bvr'],'com.google.android.apps.walletnfcrel':['Google Гаманець','']};
+const BK_WALLET='com.google.android.apps.walletnfcrel';
+const BKEMO=[['🚕','Таксі'],['🛒','Продукти'],['🍔','Кафе'],['🍕','Кафе'],['☕','Кафе'],['🍽','Кафе'],['🚌','Транспорт'],['🚇','Транспорт'],['🚆','Транспорт'],['💊','Здоров’я'],['🏥','Здоров’я'],
+  ['👕','Одяг'],['👗','Одяг'],['🎬','Розваги'],['🎮','Розваги'],['📱','Зв’язок'],['⛽','Авто'],['🚗','Авто'],['🏠','Дім'],['🎁','Подарунки'],['💡','Комуналка']];
+const bkSet=()=>Object.assign({on:true,rules:{},cards:{},ign:[]},LS.get('bank')||{});
+const bkSave=B=>LS.set('bank',B);
+const bkMerchKey=m=>String(m||'').toLowerCase().replace(/[^a-zа-яіїєґ]+/gi,' ').trim();
+const bkPat=s=>String(s||'').replace(/\d[\d\s.,]*/g,'#').replace(/\s+/g,'').toLowerCase();
+const BK_OTP=/код\s*(підтвердж|подтвержд|для|:)|\bcode\b|\botp\b|пароль|\bcvv\b/i;
+const CURS={'₴':'UAH','UAH':'UAH','ГРН':'UAH','ГРН.':'UAH','$':'USD','USD':'USD','€':'EUR','EUR':'EUR'};
+// число + валюта: «1 234.56 UAH», «252,00 грн», «81.00₴», «$12.50»
+const BK_AMT=/([+\-−]?)\s*((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d{1,2})?)\s*(₴|UAH|грн\.?|USD|\$|EUR|€)|(\$|€)\s*((?:\d{1,3}(?:[ \u00a0\u202f,]\d{3})+|\d+)(?:[.,]\d{1,2})?)/gi;
+const bkNum=s=>+String(s).replace(/[ \u00a0\u202f]/g,'').replace(',','.');
+const stripEmo=s=>String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu,'').replace(/\s+/g,' ').trim();
+function bankParse(ev){
+  const title=String(ev.title||''),text=String(ev.text||''),big=String(ev.big||'');
+  const parts=[title,text,big&&big!==text?big:''].filter(Boolean),all=parts.join('\n');
+  if(BK_OTP.test(all))return null;
+  let amt=null,bal=null;
+  for(const p of parts){BK_AMT.lastIndex=0;let m;while((m=BK_AMT.exec(p))){
+    const before=p.slice(Math.max(0,m.index-22),m.index).toLowerCase(),
+      x={sign:m[1]||'',v:bkNum(m[2]||m[5]),cur:CURS[(m[3]||m[4]||'').toUpperCase()]||'UAH'};
+    if(!(x.v>0))continue;
+    if(/баланс|залишок|доступн|ліміт|кредитн|balance|остаток/.test(before)){if(!bal)bal=x;continue}
+    if(!amt)amt=x}if(amt)break}
+  if(!amt)return null;
+  const low=all.toLowerCase(),pkg=ev.pkg||'',bank=(BKP[pkg]||[pkg])[0];
+  let dir='out',unsure=false;
+  if(amt.sign==='+'||/зарахув|надходж|поповнен|отримал|повернен|кешбек|👈|⬅/.test(low))dir='in';
+  else if(amt.sign==='-'||amt.sign==='−'||/списан|оплат|покупк|витрат/.test(low))dir='out';
+  else if(/👉|переказ|переказали|відправлен/.test(low))dir='transfer';
+  else if(pkg!=='com.ftband.mono'&&pkg!==BK_WALLET)unsure=true;
+  let l4='';const c4=all.match(/(?:••|\*{1,}|x{2,}|х{2,})\s?(\d{4})(?!\d)/i)||all.match(/картк[аиуі]?\s*№?\s*(\d{4})(?!\d)/i);if(c4)l4=c4[1];
+  let merchant='',hint='',pbank=bank;
+  const emo=BKEMO.find(([e])=>title.includes(e));if(emo)hint=emo[1];
+  if(pkg===BK_WALLET){merchant=title.trim();const w=text.split(/[–—-]/).slice(1).join('-').trim();if(w)pbank=w.replace(/(••|\*+)\s?\d{4}/,'').trim()||bank}
+  else{const rest=parts.map(p=>p.replace(BK_AMT,' ')).join(' ').replace(/(баланс|залишок|доступно)[^\n]*/gi,' ').replace(/(••|\*+)\s?\d{4}/g,' ');
+    merchant=stripEmo(rest).replace(/^[\s:.,–-]+|[\s:.,–-]+$/g,'').slice(0,40)}
+  if(/^(покупка|оплата|списання|зарахування|переказ)$/i.test(merchant))merchant='';
+  return{amount:amt.v,cur:amt.cur,dir,unsure,merchant,hint,bank:pbank,pbank:bank,cardLast4:l4,balance:bal?bal.v:null,ts:+ev.ts||Date.now(),pkg,key:ev.key||'',pat:bkPat(stripEmo(title))}}
+// рахунок для події: вивчена картка → вивчений банк → рахунок того ж банку (поле bank або назва) → останній
+function bkAcc(p,B){const k=p.pkg+'|'+p.cardLast4;if(p.cardLast4&&acc(B.cards[k]))return[B.cards[k],1];if(acc(B.cards[p.pkg+'|']))return[B.cards[p.pkg+'|'],1];
+  const pre=(BKP[p.pkg]||[])[1],nm=String(p.bank||'').toLowerCase().split(/\s+/)[0];
+  const a=S.cfg.accs.find(a=>pre&&a.bank===pre&&a.type!=='credit')||S.cfg.accs.find(a=>pre&&a.bank===pre)||(nm.length>2&&S.cfg.accs.find(a=>a.name.toLowerCase().includes(nm)));
+  if(a)return[a.id,0];const l=LS.get('lastAcc');return[acc(l)?l:(S.cfg.accs.find(x=>x.type==='debit')||S.cfg.accs[0])?.id,0]}
+const bkAuto=()=>allTx().filter(t=>t.auto&&t.src);
+function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
+  const raw=(LS.get('bankRaw')||[]).filter(r=>Date.now()-(r.ts||0)<7*864e5);let n=0;
+  for(const ev of evs.sort((a,b)=>(a.ts||0)-(b.ts||0))){if(BK_OTP.test([ev.title,ev.text,ev.big].join(' ')))continue;// коди не зберігаємо навіть у журналі
+    const r={...ev,r:'skip'};raw.push(r);
+    if(B.on===false){r.r='off';continue}
+    const p=bankParse(ev);if(!p){r.r='не транзакція';continue}
+    if(B.ign.includes(p.pkg+'|'+p.pat)){r.r='ігнор';continue}
+    const AT=bkAuto(),near=(t,min)=>Math.abs((t.src.ts||0)-p.ts)<=min*6e4;
+    if(AT.some(t=>t.src.k&&t.src.k===p.key&&t.src.v===p.amount&&near(t,60))){r.r='повтор';continue}
+    // та сама покупка з банку і з Google Гаманця (≤ 3 хв): лишаємо одну, пріоритет — банк
+    const dup=AT.find(t=>t.src.v===p.amount&&t.src.cur===p.cur&&near(t,3)&&t.src.p!==p.pkg&&(t.src.p===BK_WALLET||p.pkg===BK_WALLET));
+    if(dup){if(p.pkg!==BK_WALLET){const nw={...dup,src:{...dup.src,p:p.pkg,b:p.pbank,m:p.merchant||dup.src.m,l4:p.cardLast4||dup.src.l4,k:p.key}};
+        if(!dup.src.ok){const[ac,sure]=bkAcc(p,B);nw.acc=ac;nw.src.ok=sure}if(p.merchant&&!dup.chk)nw.n=p.merchant;putTx(dup,nw)}
+      else if(!dup.src.m&&p.merchant){putTx(dup,{...dup,n:dup.n||p.merchant,src:{...dup.src,m:p.merchant}})}
+      r.r='дубль';continue}
+    const[ac,sure]=bkAcc(p,B),d=ds(new Date(p.ts));
+    // вхідний і вихідний рух на ту саму суму між своїми рахунками (≤ 10 хв) → переказ між рахунками
+    const pair=AT.find(t=>!t.chk&&t.src.v===p.amount&&near(t,10)&&t.acc!==ac&&(p.dir==='in'?t.t==='e':t.t==='i'&&p.dir!=='in'));
+    if(pair){const from=p.dir==='in'?pair.acc:ac,to=p.dir==='in'?ac:pair.acc;const nw={...pair,t:'x',acc:from,to,n:'Переказ між рахунками'};delete nw.c;putTx(pair,nw);r.r='переказ';n++;continue}
+    const mk_=bkMerchKey(p.merchant),rule=mk_&&B.rules[mk_],isIn=p.dir==='in',list=isIn?S.cfg.inc:S.cfg.exp;
+    const c=rule&&list.includes(rule)?rule:!isIn&&p.hint&&list.includes(p.hint)?p.hint:list.includes('Інше')?'Інше':list[0];
+    const t={id:uid(),t:isIn?'i':'e',a:r2(p.cur==='UAH'||!fxRate(p.cur)?p.amount:p.amount*fxRate(p.cur)),c,acc:ac,d,n:p.merchant||(p.dir==='transfer'?'Переказ':''),auto:1,chk:0,
+      src:{p:p.pkg,b:p.pbank,m:p.merchant,l4:p.cardLast4,v:p.amount,cur:p.cur,ts:p.ts,k:p.key,ok:sure,dir:p.dir,u:p.unsure?1:0}};
+    if(p.cur!=='UAH'&&isFxAcc(ac))t.fa=p.amount;
+    t.u=Date.now();t.by=ME.name;const m=mk(d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);r.r='запис';r.tx=t.id;n++}
+  LS.set('bankRaw',raw.slice(-500));return n}
+function bankPull(){if(!AB||!AB.takeBankEvents)return 0;let a=[];try{a=JSON.parse(AB.takeBankEvents()||'[]')}catch(e){}
+  const n=bankProcess(a);if(a.length)render();return n}
+const bkPend=()=>bkAuto().filter(t=>!t.chk).sort((a,b)=>(b.src.ts||0)-(a.src.ts||0));
+window.appBankEvent=()=>{const n=bankPull();if(n)toast('Автозапис з банку: '+n)};
+let bkShown=0;
+function bankAsk(){if(!bkPend().length||!$('#mdl').hidden||midInput()||Date.now()-bkShown<60000)return;bkShown=Date.now();bankReview()}
+function bankReview(){const L=bkPend();if(!L.length){close();render();return}
+  const tm=x=>new Date(x.src.ts||x.u).toLocaleString('uk-UA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const row=t=>`<div class="box" data-bt="${h(t.id)}" style="margin:0 0 8px;padding:8px">
+    <div class="sub" style="margin:0 0 4px">${tm(t)} · ${h(t.src.b||'')}${t.src.l4?' ••'+h(t.src.l4):''}${t.src.m?' · <b>'+h(t.src.m)+'</b>':''}${t.src.u?' · <span class="neg">перевірте напрям</span>':''}${t.t==='x'?' · переказ між рахунками':''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+     <input class="bkA" inputmode="decimal" value="${h(t.a)}" style="width:90px">
+     ${t.t==='x'?`<select class="bkAc">${accOpts(t.acc)}</select>→<select class="bkTo">${accOpts(t.to)}</select>`:
+     `<select class="bkT">${opt([['e','Витрата'],['i','Дохід']],t.t)}</select><select class="bkC">${opt((t.t==='i'?S.cfg.inc:S.cfg.exp).map(x=>[x,x]),t.c)}</select><select class="bkAc"${t.src.ok?'':' style="outline:2px solid var(--warn,#e0a000)"'}>${accOpts(t.acc)}</select>`}
+     <button type="button" class="btn sm pri" data-a="bkOk" data-id="${h(t.id)}" title="Підтвердити">✓</button>
+     <button type="button" class="btn sm" data-a="bkEd" data-id="${h(t.id)}" title="Редагувати">✎</button>
+     <button type="button" class="btn sm dng" data-a="bkDel" data-id="${h(t.id)}" title="Це не транзакція">🗑</button></div></div>`;
+  modal('Нові автозаписи ('+L.length+')',`<p class="hint" style="margin-top:0">Записано зі сповіщень банків. Перевірте суму, категорію й рахунок. Виправлення запам’ятовуються для цього магазину й картки.</p>${L.map(row).join('')}`,
+    [{t:'Підтвердити всі',c:'pri',f:()=>{for(const t of bkPend())bkConfirm(t.id);close();render();toast('Підтверджено')}},{t:'Пізніше',f:()=>{close();render()}}]);
+  $('#mf').addEventListener('change',e=>{if(!e.target.classList.contains('bkT'))return;const box=e.target.closest('[data-bt]'),ty=e.target.value;
+    box.querySelector('.bkC').innerHTML=opt((ty==='i'?S.cfg.inc:S.cfg.exp).map(x=>[x,x]),ty==='i'?(S.cfg.inc.includes('Інше')?'Інше':S.cfg.inc[0]):'Інше')})}
+const bkFind=id=>allTx().find(t=>t.id===id);
+function bkConfirm(id){const t=bkFind(id);if(!t)return;const box=document.querySelector(`[data-bt="${CSS.escape(id)}"]`),B=bkSet(),q=c=>box&&box.querySelector(c);
+  const nw={...t,chk:1};if(box){const a=num(q('.bkA').value);if(a>0)nw.a=r2(a);if(q('.bkAc'))nw.acc=q('.bkAc').value;
+    if(t.t==='x'){nw.to=q('.bkTo').value}else{nw.t=q('.bkT').value;nw.c=q('.bkC').value}}
+  if(nw.t!=='x'){const mk_=bkMerchKey(t.src.m);if(mk_&&nw.t==='e'&&(nw.c!==t.c||B.rules[mk_]))B.rules[mk_]=nw.c;
+    if(nw.acc!==t.acc||!t.src.ok){B.cards[t.src.p+'|'+(t.src.l4||'')]=nw.acc;if(!t.src.l4||!B.cards[t.src.p+'|'])B.cards[t.src.p+'|']=nw.acc}}
+  nw.src={...t.src,ok:1};bkSave(B);putTx(t,nw)}
+Object.assign(A,{
+  bkRev:()=>{bkShown=Date.now();bankReview()},
+  bkOk:b=>{bkConfirm(b.dataset.id);bankReview()},
+  bkEd:b=>{const t=bkFind(b.dataset.id);if(!t)return;bkConfirm(t.id);txModal({...bkFind(t.id)},false)},
+  bkDel:b=>{const w=b.parentElement,id=h(b.dataset.id);w.innerHTML=`<button type="button" class="btn sm dng" data-a="bkDel1" data-id="${id}">Видалити</button><button type="button" class="btn sm dng" data-a="bkDel1" data-ign="1" data-id="${id}">Це не транзакція: не записувати схожі</button><button type="button" class="btn sm" data-a="bkRev">Скасувати</button>`},
+  bkDel1:b=>{const t=bkFind(b.dataset.id);if(!t)return;
+    if(b.dataset.ign){const B=bkSet(),raw=(LS.get('bankRaw')||[]).find(r=>r.tx===t.id),p=raw&&bankParse(raw);if(p&&!B.ign.includes(p.pkg+'|'+p.pat)){B.ign.push(p.pkg+'|'+p.pat);bkSave(B)}}
+    delTx(t);bankReview();toast(b.dataset.ign?'Видалено. Схожі сповіщення більше не записуватимуться':'Видалено')},
+  bkAccess:()=>{AB&&AB.openBankAccess&&AB.openBankAccess()},
+  bkRaw:()=>{const R=(LS.get('bankRaw')||[]).filter(r=>Date.now()-(r.ts||0)<7*864e5).slice().reverse();
+    modal('Сирі події за 7 днів',`<p class="hint" style="margin-top:0">Що застосунок отримав від банків і що з цим зробив. Зберігається лише на цьому телефоні 7 днів.</p>`+
+      (R.length?R.slice(0,150).map(r=>`<div class="box" style="margin:0 0 6px;padding:6px 8px;font-size:13px"><div class="sub" style="margin:0">${new Date(r.ts).toLocaleString('uk-UA')} · ${h((BKP[r.pkg]||[r.pkg])[0])} · <b>${h(r.r||'')}</b></div>${h(r.title||'')}<br>${h(r.text||'')}${r.big?'<br>'+h(r.big):''}</div>`).join(''):'<p class="empty">Подій ще не було.</p>')+
+      `<div class="btns"><button type="button" class="btn sm" data-a="bkTest">Тестова подія</button></div>`,[{t:'Закрити',f:close}])},
+  bkTest:()=>{bankProcess([{pkg:'com.ftband.mono',ts:Date.now(),key:'test|'+Date.now(),title:'🚕 252.00₴',text:'Uklon 🪫 Баланс 78.00₴'}]);close();render();bankReview()},
+  bkRuleDel:b=>{const B=bkSet(),[k,v]=[b.dataset.k,b.dataset.v];if(k==='r')delete B.rules[v];else if(k==='c')delete B.cards[v];else B.ign=B.ign.filter(x=>x!==v);bkSave(B);render()}});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.bkon!=null){const B=bkSet();B.on=t.checked;bkSave(B);toast('Збережено')}
+  if(t.dataset.bkapp!=null&&AB&&AB.setBankApps){let L=[];try{L=JSON.parse(AB.bankApps()||'[]')}catch(x){}const s=new Set(L);t.checked?s.add(t.dataset.bkapp):s.delete(t.dataset.bkapp);AB.setBankApps(JSON.stringify([...s]))}});
+function bankSetHTML(){if(!AB||!AB.takeBankEvents)return '';const B=bkSet(),ok=AB.bankAccess();let inst=[],on=[];try{inst=JSON.parse(AB.installedBankApps()||'[]');on=JSON.parse(AB.bankApps()||'[]')}catch(e){}
+  const rl=[...Object.entries(B.rules).map(([m,c])=>['r',m,m+' → '+c]),...Object.entries(B.cards).map(([k,a])=>{const[p,l]=k.split('|');return['c',k,((BKP[p]||[p])[0])+(l?' ••'+l:'')+' → '+accName(a)]}),...B.ign.map(x=>['i',x,'не записувати: '+((BKP[x.split('|')[0]]||[''])[0])+' «'+x.split('|').slice(1).join('|')+'»'])];
+  return `<p class="hint" style="margin-top:0">Застосунок читає сповіщення лише вибраних банків і сам записує витрати й доходи. Нічого не надсилається з телефона. Нові автозаписи покажуться для перевірки.</p>
+  <label class="ck"><input type="checkbox" data-bkon${B.on!==false?' checked':''}> Автозапис увімкнено</label>
+  <p>Доступ до сповіщень: ${ok?'<span class="pos">надано</span>':'<span class="neg">не надано</span>'}</p>${ok?'':'<div class="btns"><button class="btn pri" data-a="bkAccess">Дати доступ</button></div>'}
+  <h3 style="margin:10px 0 4px">Банки</h3><div class="mb">${(inst.length?inst:Object.keys(BKP)).map(p=>`<label class="ck"><input type="checkbox" data-bkapp="${h(p)}"${on.includes(p)?' checked':''}> ${h(BKP[p][0])}</label>`).join('')}</div>
+  <h3 style="margin:10px 0 4px">Вивчені правила</h3>${rl.length?`<div class="list">${rl.map(([k,v,l])=>`<div class="it"><div class="l"><div class="t">${h(l)}</div></div><button class="btn sm" data-a="bkRuleDel" data-k="${k}" data-v="${h(v)}">Видалити</button></div>`).join('')}</div>`:'<p class="empty">Поки немає: з’являться, коли ви виправите категорію чи рахунок автозапису.</p>'}
+  <div class="btns">${bkPend().length?`<button class="btn" data-a="bkRev">Перевірити автозаписи (${bkPend().length})</button>`:''}<button class="btn" data-a="bkRaw">Показати сирі події за 7 днів</button></div>`}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded){abImport();bankPull();if(AB)abSync();if(fxNeed())fxRefresh();setTimeout(bankAsk,600)}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset.nf)return;const N=nset();N[t.dataset.nf]=t.type==='checkbox'?t.checked:t.value;LS.set('notif',N);abSync();toast('Збережено')});
 function notifHTML(){if(!AB)return '';const N=nset();
   return `<h2>Сповіщення</h2><p class="hint">Виберіть, про що нагадувати. Сповіщення приходять, навіть коли застосунок закритий.</p>
@@ -2077,11 +2211,12 @@ render();
   loaded=true;if(!IDB.db)banner('Сховище браузера недоступне, використовується запасне. Регулярно завантажуйте резервну копію.');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   render();
-  if(dOpen('qmore'))$('#qMore').open=true;abImport();
+  if(dOpen('qmore'))$('#qMore').open=true;abImport();bankPull();
   setTimeout(()=>cloudSync(),1200);setInterval(()=>{if(!document.hidden)cloudSync()},180000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){cloudSync();onReturn()}});verNow().then(v=>{VER=v});
   let lastRet=0;window.appResume=()=>{if(Date.now()-lastRet<3000)return;lastRet=Date.now();cloudSync();onReturn()};addEventListener('focus',()=>window.appResume());window.appPause=()=>{if(saveT){clearTimeout(saveT);flush()}};addEventListener('online',()=>cloudSync());if(fxNeed())fxRefresh();setInterval(()=>{if(fxNeed()&&!document.hidden)fxRefresh()},600000);
   if(location.hash==='#backup'){history.replaceState(null,'',location.pathname+'#today');render();bkPrompt()}else if(bkDue()&&allTx().length)bkPrompt();
+  setTimeout(bankAsk,800);
   if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
 }
