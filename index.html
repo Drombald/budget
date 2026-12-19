@@ -1943,8 +1943,11 @@ function catOf(merchant,dir,hint){const isIn=dir==='in',list=isIn?S.cfg.inc:S.cf
   for(const[ws,c]of kwList())if(ws.some(w=>m.includes(w))&&ok(c))return[ok(c),1];
   return[list.includes('Інше')?'Інше':list[0],0]}
 // чи вже записано: та сама сума, ±1 день, той самий рахунок/банк, схожий мерчант (ручний запис без мерчанта — за сумою, датою й рахунком)
+// чи та сама сума: як є, разом з комісією, записаною окремо (fee), або з комісією з виписки
+const feeSum=t=>r2(sum(feesOf(t.id),x=>x.a));
+const sameAmt=(t,v,fee)=>{const a=t.a,f=feeSum(t),e=x=>Math.abs(x)<0.01;return e(a-v)||e(a+f-v)||(fee>0&&(e(a-(v+fee))||e(a+f-(v+fee))||e(a-(v-fee))))};
 function findSame(op,ac,uah){const near=(d,n)=>Math.abs(diff(d,op.d))<=n,L=allTx();
-  const amt=t=>Math.abs((t.fa&&op.cur!=='UAH'?t.fa:t.a)-(op.cur!=='UAH'&&!t.fa?uah:op.v))<0.01;
+  const amt=t=>!t.fee&&(op.cur!=='UAH'?Math.abs((t.fa||t.a)-(t.fa?op.v:uah))<0.01:sameAmt(t,op.v,0));
   const same=L.filter(t=>amt(t)&&near(t.d,1)&&(t.acc===ac||t.to===ac||(t.src&&t.src.p===op.pkg))&&(!t.n||!op.m||simM(t.n,op.m)>=0.5||(t.src&&simM(t.src.m,op.m)>=0.5)));
   if(same.length===1)return{st:'є',t:same[0]};
   const maybe=same.length>1?same:L.filter(t=>amt(t)&&near(t.d,3));
@@ -1974,9 +1977,9 @@ function stmtRows(ev){const ops=[];
     let hi=lines.findIndex(l=>/дата|date/i.test(l)&&/сума|сумма|amount/i.test(l));if(hi<0)hi=0;const H=split(lines[hi]).map(s=>s.toLowerCase());
     const col=(...re)=>{for(const r of re){const i=H.findIndex(h=>r.test(h));if(i>=0)return i}return -1};
     const cD=col(/дата.*операц|дата і час|дата и время|^дата|date/),cA=col(/сума в валюті картки|сумма в валюте карты|сума операції|сумма операции|сума|сумма|amount/),
-      cT=col(/опис|деталі|описание|детали|призначення|назначение|description|merchant/),cB=col(/залишок|остаток|баланс|balance/),cC=col(/валюта|currency/),cM=col(/mcc/i);
+      cT=col(/опис|деталі|описание|детали|призначення|назначение|description|merchant/),cB=col(/залишок|остаток|баланс|balance/),cC=col(/^валюта|currency/),cM=col(/mcc/i),cF=col(/коміс|комис|fee/);
     for(const l of lines.slice(hi+1)){const r=split(l),d=pDate(r[cD]);if(!d)continue;let v=+String(r[cA]||'').replace(/[ \u00a0]/g,'').replace(',','.');if(!isFinite(v)||!v)continue;
-      ops.push({d,v:Math.abs(v),dir:v<0?'out':'in',m:(r[cT]||'').slice(0,60),bal:cB>=0?+String(r[cB]).replace(/[ \u00a0]/g,'').replace(',','.'):null,cur:CURS[String(r[cC]||'').toUpperCase()]||'UAH',mcc:cM>=0?r[cM]:''})}
+      ops.push({d,v:Math.abs(v),dir:v<0?'out':'in',m:(r[cT]||'').slice(0,60),bal:cB>=0?+String(r[cB]).replace(/[ \u00a0]/g,'').replace(',','.'):null,cur:CURS[String(r[cC]||'').toUpperCase()]||'UAH',mcc:cM>=0?r[cM]:'',fee:cF>=0?Math.abs(+String(r[cF]||'').replace(/[ \u00a0]/g,'').replace(',','.'))||0:0})}
     return{ops,bank:shotBank(lines.slice(0,hi+1).join(' ')+' '+(ev.name||''))}}
   // PDF: рядок з датою і сумою
   const R=shotRows(ev);let last=null;
@@ -1991,8 +1994,8 @@ function stmtImport(ev,raw){const P=stmtRows(ev);raw.r='виписка: '+P.ops.
 function stmtMatch(R){const ac=R.acc,ops=R.ops.slice().sort((a,b)=>a.d<b.d?-1:1),from=ops[0].d,to=ops[ops.length-1].d,used=new Set();
   const mine=allTx().filter(t=>(t.acc===ac||t.to===ac)&&t.d>=from&&t.d<=to);
   const res=ops.map(o=>{const sg=o.dir==='in'?1:-1,val=t=>(t.t==='i'||(t.t==='x'&&t.to===ac))?1:-1;
-    const c=mine.filter(t=>!used.has(t.id)&&val(t)===sg&&Math.abs(diff(t.d,o.d))<=1);
-    let t=c.find(t=>Math.abs(t.a-o.v)<0.01);if(t){used.add(t.id);return{...o,st:'ok',t}}
+    const c=mine.filter(t=>!t.fee&&!used.has(t.id)&&val(t)===sg&&Math.abs(diff(t.d,o.d))<=1);
+    let t=c.find(t=>sameAmt(t,o.v,o.fee||0));if(t){used.add(t.id);return{...o,st:'ok',t}}
     t=c.find(t=>(t.n&&simM(t.n,o.m)>=0.5)||(t.src&&simM(t.src.m,o.m)>=0.5));if(t){used.add(t.id);return{...o,st:'ne',t}}
     return{...o,st:'add'}});
   const extra=mine.filter(t=>!used.has(t.id)&&!t.fee),wb=R.ops.filter(o=>o.bal!=null&&isFinite(o.bal)),desc=R.ops.length>1&&R.ops[0].d>R.ops[R.ops.length-1].d;
@@ -2000,6 +2003,8 @@ function stmtMatch(R){const ac=R.acc,ops=R.ops.slice().sort((a,b)=>a.d<b.d?-1:1)
   // залишок у застосунку на кінець періоду = зараз мінус рух рахунку після цієї дати
   const fx=isFxAcc(ac),val=t=>fx?(+t.fa||0):t.a,after=allTx().filter(t=>t.d>to&&(t.acc===ac||t.to===ac)),appEnd=r2((BAL[ac]||0)-sum(after,t=>t.t==='i'||(t.t==='x'&&t.to===ac)?val(t):-val(t)));
   return{res,extra,from,to,endBank:atEnd?atEnd.bal:null,appEnd}}
+// у виписці витрата більша, ніж записано (сповіщення часто без комісії) → різниця як окрема комісія до того запису
+const feeDiffs=M=>M.res.filter(x=>x.st==='ne'&&x.dir==='out'&&x.t.t==='e').map(x=>({t:x.t,d:r2(x.v-x.t.a-feeSum(x.t))})).filter(x=>x.d>0.009&&x.d<=Math.max(300,x.t.a*0.1));
 function stmtReport(){const R=LS.get('stmtRep');if(!R)return;if(!acc(R.acc))R.acc=S.cfg.accs[0]?.id;const M=stmtMatch(R),cnt=s=>M.res.filter(x=>x.st===s).length,fm=x=>fmt(x,x%1?2:0);
   const row=(x,ic)=>`<div class="it"><div class="l"><div class="t">${ic} ${h(x.m||'—')}</div><div class="s">${fd(x.d)}${x.st==='ne'?' · у застосунку '+fm(x.t.a):''}</div></div><div class="v ${x.dir==='in'?'pos':''}">${x.dir==='in'?'+':'−'}${fm(x.v)}</div></div>`;
   const A0=acc(R.acc),dEnd=M.endBank!=null&&A0&&A0.type!=='credit'?r2(M.endBank-M.appEnd):null;
@@ -2009,7 +2014,7 @@ function stmtReport(){const R=LS.get('stmtRep');if(!R)return;if(!acc(R.acc))R.ac
      <div class="btns" style="margin:4px 0 0"><button type="button" class="btn sm" data-a="stSet">Виставити залишок як у виписці</button><button type="button" class="btn sm" data-a="stUnk">Записати різницю як невраховане</button></div>`}</div>`:''}
    <p>✓ збіглися: <b>${cnt('ok')}</b> · ➕ немає в застосунку: <b>${cnt('add')}</b> · ≠ інша сума: <b>${cnt('ne')}</b> · ⚠ є лише в застосунку: <b>${M.extra.length}</b></p>
    ${cnt('add')?`<h3 style="margin:10px 0 4px">➕ Немає в застосунку</h3><div class="list">${M.res.filter(x=>x.st==='add').slice(0,100).map(x=>row(x,'➕')).join('')}</div>`:''}
-   ${cnt('ne')?`<h3 style="margin:10px 0 4px">≠ Сума відрізняється</h3><p class="hint" style="margin:0">Повернення, курс чи комісія. Нічого не змінено, перевірте самі.</p><div class="list">${M.res.filter(x=>x.st==='ne').map(x=>row(x,'≠')).join('')}</div>`:''}
+   ${cnt('ne')?`<h3 style="margin:10px 0 4px">≠ Сума відрізняється</h3><p class="hint" style="margin:0">Повернення, курс чи комісія. Нічого не змінено, перевірте самі.</p>${feeDiffs(M).length?`<div class="btns" style="margin:4px 0"><button type="button" class="btn sm" data-a="stFee">У банку більше: записати різницю як комісію (${feeDiffs(M).length}, ${fm(sum(feeDiffs(M),x=>x.d))})</button></div>`:''}<div class="list">${M.res.filter(x=>x.st==='ne').map(x=>row(x,'≠')).join('')}</div>`:''}
    ${M.extra.length?`<h3 style="margin:10px 0 4px">⚠ Є лише в застосунку</h3><p class="hint" style="margin:0">Можливо, помилка або готівка. Нічого не змінено.</p><div class="list">${M.extra.slice(0,60).map(t=>`<div class="it" data-a="edit" data-m="${mk(t.d)}" data-id="${h(t.id)}"><div class="l"><div class="t">⚠ ${h(t.n||t.c||'')}</div><div class="s">${fd(t.d)}</div></div><div class="v">${fm(t.a)}</div></div>`).join('')}</div>`:''}`,
    [...(cnt('add')?[{t:'Імпортувати ➕ ('+cnt('add')+')',c:'pri',f:()=>{const B=bkSet();let n=0;for(const o of M.res.filter(x=>x.st==='add')){const[c,cs]=catOf(o.m,o.dir,'');
        const t={id:uid(),t:o.dir==='in'?'i':'e',a:r2(o.v),c,acc:R.acc,d:o.d,n:o.m,auto:1,chk:0,src:{p:R.bank||'file',b:(BKP[R.bank]||['Виписка'])[0],m:o.m,v:o.v,cur:o.cur,ts:pd(o.d).getTime(),ok:1,file:1,cat:cs},u:Date.now(),by:ME.name};
@@ -2036,6 +2041,7 @@ Object.assign(A,{
   rcUnk:b=>{const x=rcItem(+b.dataset.i);if(!x)return;const inc=x.d>0,c=ensCat(inc?S.cfg.inc:S.cfg.exp,'Невраховане');
     addTx({id:uid(),t:inc?'i':'e',a:Math.abs(x.d),c,acc:x.a.id,d:today(),n:'Різниця з банком'},true);rcDone(x.R,+b.dataset.i,x.a,x.bank);toast('Записано: '+(inc?'+':'−')+fmt(Math.abs(x.d)));bankReview()},
   rcLim:b=>{const R=LS.get('bankRecon'),x=R?.items[+b.dataset.i],a=x&&acc(x.acc);if(!a)return;a.limit=x.lim;a.limitSrc='bank';a.u=Date.now();saveCfg();toast('Ліміт оновлено');bankReview()},
+  stFee:()=>{const R=LS.get('stmtRep');if(!R)return;const L=feeDiffs(stmtMatch(R));for(const x of L)addTx({id:uid(),t:'e',a:x.d,c:FEE,acc:x.t.acc,d:x.t.d,n:'Комісія: '+(x.t.n||x.t.c||''),fee:x.t.id},true);render();toast('Комісії дописано: '+L.length);stmtReport()},
   stSet:()=>{const x=window.__stEnd,a=x&&acc(x.acc);if(!a||x.d==null)return;a.init=r2((+a.init||0)+x.d);a.rc={d:today(),b:r2((BAL[a.id]||0)+x.d)};a.u=Date.now();saveCfg();render();toast('Залишок виставлено за випискою, витрати не змінилися');stmtReport()},
   stUnk:()=>{const x=window.__stEnd,a=x&&acc(x.acc);if(!a||x.d==null)return;const inc=x.d>0,c=ensCat(inc?S.cfg.inc:S.cfg.exp,'Невраховане');
     addTx({id:uid(),t:inc?'i':'e',a:Math.abs(x.d),c,acc:a.id,d:x.to,n:'Різниця з випискою'},true);a.rc={d:today(),b:BAL[a.id]||0};a.u=Date.now();saveCfg();render();toast('Записано: '+(inc?'+':'−')+fmt(Math.abs(x.d)));stmtReport()},
