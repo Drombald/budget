@@ -1673,7 +1673,7 @@ addEventListener('hashchange',()=>{if(location.hash==='#backup'){history.replace
 /* ---------- Android-застосунок: віджет і сповіщення (лише якщо сторінка відкрита в застосунку) ---------- */
 const AB=window.AndroidBridge||null;let abT=null;
 // Остання версія APK на сайті: b — версія моста (AndroidBridge.version()), яку вона повертає. Підняти разом з новим APK.
-const APK={v:'1.5',b:4};
+const APK={v:'1.6',b:5};
 const apkOld=()=>{if(!AB)return false;let v=0;try{v=+(AB.version&&AB.version())||1}catch(e){v=1}return v<APK.b};
 // Посилання на .apk застосунок відкриває в браузері, а той завантажує файл.
 const apkHTML=()=>apkOld()?`<div class="box" style="margin:0 0 10px"><b>Є нова версія застосунку ${APK.v}</b><div class="btns"><a class="btn pri" href="moi-biudzhet.apk?v=${APK.v}">Завантажити й оновити</a></div><p class="hint" style="margin:0">Відкриється браузер і завантажить файл. Відкрийте його й натисніть «Оновити»: дані збережуться.</p></div>`:'';
@@ -1867,7 +1867,7 @@ function shotBank(txt){const t=txt.toLowerCase();
     ['ua.izibank.app',/izibank|ізібанк/],['ua.com.abank',/а-банк|a-bank|абанк/],['ua.oschadbank.flumo',/ощад|oschad/],['ua.monvel.bankalliance',/альянс|alliance|sense/],['ua.ideabank.obank',/o\.bank|о\.банк|obank/]];
   for(const[p,r]of K)if(r.test(t))return p;return ''}
 // рядки OCR → ряди екрана (частини на одній висоті зливаються; сума праворуч від мерчанта)
-function shotRows(ev){const L=(ev.lines||[]).map(([t,x,y,w,hh])=>({t:String(t),x,y,w,h:hh||20})).sort((a,b)=>a.y-b.y);const R=[];
+function shotRows(ev){const L=(ev.lines||[]).map(([t,x,y,w,hh,c])=>({t:String(t),x,y,w,h:hh||20,c:c||''})).sort((a,b)=>a.y-b.y);const R=[];
   for(const l of L){const r=R.find(r=>Math.abs((r.y+r.h/2)-(l.y+l.h/2))<Math.min(r.h,l.h)*0.6);if(r){r.p.push(l);r.h=Math.max(r.h,l.h)}else R.push({y:l.y,h:l.h,p:[l]})}
   for(const r of R){r.p.sort((a,b)=>a.x-b.x);r.t=r.p.map(x=>x.t).join(' ')}
   if(!R.length)for(const t of String(ev.text||'').split('\n'))if(t.trim())R.push({y:R.length*30,h:20,p:[{t,x:0}],t});
@@ -1905,7 +1905,9 @@ function shotParse(ev){const R=shotRows(ev),txt=R.map(r=>r.t).join('\n'),base=ds
     const tm=(r.t.match(/\b(\d{1,2}:\d{2})\b/)||(R[i+1]&&!amtsIn(R[i+1].t).length?R[i+1].t.match(/\b(\d{1,2}:\d{2})\b/):null)||[])[1]||'';
     if(!m&&R[i-1]&&!amtsIn(R[i-1].t).length&&!dateHead(R[i-1].t,base))m=stripEmo(R[i-1].t.replace(/\b\d{1,2}:\d{2}\b/,''));
     const dIn=r.t.match(/(\d{2})\.(\d{2})\.(\d{4})/);
-    ops.push({v:x.v,cur:x.cur,dir:x.sign==='+'?'in':x.sign?'out':W_IN.test(r.t)?'in':'out',m:m.slice(0,40),d:dIn?dIn[3]+'-'+dIn[2]+'-'+dIn[1]:day,tm})}
+    // monobank не ставить знак: надходження — зелені цифри (колір рядка дає телефон, APK 1.6+)
+    const col=([...r.p].reverse().find(q=>amtsIn(q.t).length)||{}).c||'';
+    ops.push({v:x.v,cur:x.cur,dir:x.sign==='+'||col==='g'?'in':x.sign||col==='r'?'out':W_IN.test(r.t)||/^(від|от)[:\s]/i.test(m)?'in':'out',m:m.slice(0,40),d:dIn?dIn[3]+'-'+dIn[2]+'-'+dIn[1]:day,tm})}
   return{kind,pkg,bank,ops,bals}}
 // категорія: вивчене правило → член сім’ї → емодзі → словник → «Інше»
 const KW_DEF='атб, сільпо, сильпо, novus, ашан, фора, варус, metro → Продукти\nuklon, bolt, uber → Таксі\nwog, okko, socar, upg, shell → Пальне\nкиївстар, київстар, kyivstar, lifecell, vodafone → Зв’язок\nнова пошта, новая почта, nova poshta → Доставка\nанц, подорожник, аптека, apteka → Здоров’я\nsteam, google play, apple, netflix, spotify, youtube → Розваги\nкомунал, енерго, энерго, газ, вода, водоканал → Комуналка';
@@ -1917,6 +1919,7 @@ function catOf(merchant,dir,hint){const isIn=dir==='in',list=isIn?S.cfg.inc:S.cf
   if(m&&famNames().some(n=>n.length>2&&m.includes(n))&&list.includes(FT))return[FT,1];
   if(!isIn&&ok(hint))return[ok(hint),1];
   if(isIn&&/кешбек|кэшбэк|cashback|відсотк|процент/.test(m)){const c=ok('Кешбек');if(c)return[c,1]}
+  if(isIn&&/зарплат|заробітн|аванс|salary/.test(m)){const c=ok('Зарплата');if(c)return[c,1]}
   for(const[ws,c]of kwList())if(ws.some(w=>m.includes(w))&&ok(c))return[ok(c),1];
   return[list.includes('Інше')?'Інше':list[0],0]}
 // чи вже записано: та сама сума, ±1 день, той самий рахунок/банк, схожий мерчант (ручний запис без мерчанта — за сумою, датою й рахунком)
