@@ -1791,7 +1791,8 @@ function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
     if(p.cur!=='UAH'&&isFxAcc(ac))t.fa=p.amount;
     t.u=Date.now();t.by=ME.name;const m=mk(d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);r.r='запис';r.tx=t.id;n++;bkBalCheck(p,ac,sure)}
   LS.set('bankRaw',raw.slice(-500));return n}
-function bankPull(){if(!AB||!AB.takeBankEvents)return 0;let a=[];try{a=JSON.parse(AB.takeBankEvents()||'[]')}catch(e){}
+function bankPull(){if(!AB||!AB.takeBankEvents)return 0;
+  if(!LS.get('shotClean1')){for(const t of bkAuto())if(t.src.shot&&t.n&&t.n===t.src.m){const c=cleanM(t.n);if(c!==t.n)putTx(t,{...t,n:c,src:{...t.src,m:c}})}LS.set('shotClean1',1)}let a=[];try{a=JSON.parse(AB.takeBankEvents()||'[]')}catch(e){}
   const n=bankProcess(a);if(a.length)render();return n}
 const bkPend=()=>bkAuto().filter(t=>!t.chk).sort((a,b)=>(b.src.ts||0)-(a.src.ts||0));
 window.appBankEvent=()=>{const n=bankPull();if(n)toast('Автозапис з банку: '+n)};
@@ -1858,6 +1859,9 @@ const W_NOTOP=/баланс|залишок|остаток|доступн|вла�
 const W_IN=/зарахув|зачислен|надходж|поступлен|поповнен|пополнен|отримано|получено|повернен|возврат/i;
 // сума в OCR: «-252,00 ₴», «+1 000.00 UAH», «252.00₴», «1 234,56 грн»; ₴ Tesseract інколи читає як «2» — тому валюта необов’язкова, але потрібні копійки
 const S_AMT=/([+\-−–]\s?)?(?<![\d.,:])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)[.,](\d{2})(?![.,]?\d)\s*(₴|UAH|грн\.?|USD|\$|EUR|€)?/gi;
+// назва з OCR: прибираємо сміття від іконок і дрібного тексту («с № ші пі с 805»): слова без літер, з 1–2 літер, числа
+const cleanM=m=>{const w=String(m||'').replace(/[|©®@#№%^&_=<>\[\]{}~`]+/g,' ').split(/\s+/).filter(x=>{const L=(x.match(/[a-zа-яіїєґё]/gi)||[]).length;return L>=3||(L>=2&&/^[A-ZА-ЯІЇЄҐЁ]{2}$/.test(x))||/^(від|от|з|на):?$/i.test(x)});
+  const r=w.join(' ').replace(/^(від|от|з|на):?\s*$/i,'').trim();return(r.match(/[a-zа-яіїєґё]/gi)||[]).length>=3?r:''};
 const sNum=(a,b)=>+(String(a).replace(/[ \u00a0\u202f]/g,'')+'.'+b);
 const normM=s=>String(s||'').toLowerCase().replace(/["«»'’*]|(?<![a-zа-яіїєґё])(тов|ооо|фоп|llc|ltd|ua)(?![a-zа-яіїєґё])/g,' ').replace(/[^a-zа-яіїєґё0-9]+/gi,' ').trim();
 const simM=(a,b)=>{a=normM(a);b=normM(b);if(!a||!b)return 0;if(a===b||a.includes(b)||b.includes(a))return 1;
@@ -1892,7 +1896,7 @@ function shotParse(ev){const R=shotRows(ev),txt=R.map(r=>r.t).join('\n'),base=ds
     const fee=A.find(a=>/коміс|комис/i.test(a.r.t)),main=A.filter(a=>a!==fee).sort((a,b)=>(b.r.h-a.r.h)||(b.v-a.v))[0];if(!main)return{kind,pkg,bank,ops,bals};
     const who=R.find(r=>/отримувач|получател/i.test(r.t)),whoT=who?(who.t.replace(/.*(отримувач|получатель)[:\s]*/i,'')||R[R.indexOf(who)+1]?.t||''):'';
     const dt=R.map(r=>r.t.match(/(\d{2})\.(\d{2})\.(\d{4})(?:\D+(\d{1,2}:\d{2}))?/)).find(Boolean);
-    ops.push({v:main.v,cur:main.cur,dir:main.sign==='+'||W_IN.test(txt)?'in':'out',m:stripEmo(whoT).slice(0,40),d:dt?dt[3]+'-'+dt[2]+'-'+dt[1]:base,tm:dt?.[4]||'',fee:fee?fee.v:0});
+    ops.push({v:main.v,cur:main.cur,dir:main.sign==='+'||W_IN.test(txt)?'in':'out',m:cleanM(stripEmo(whoT)).slice(0,40),d:dt?dt[3]+'-'+dt[2]+'-'+dt[1]:base,tm:dt?.[4]||'',fee:fee?fee.v:0});
     return{kind,pkg,bank,ops,bals}}
   let day=base;
   // баланс картки вгорі екрана — не операція: підпис «Баланс»/«Власні кошти» рядком вище чи нижче, великий шрифт або сума без знака до першої дати
@@ -1907,7 +1911,7 @@ function shotParse(ev){const R=shotRows(ev),txt=R.map(r=>r.t).join('\n'),base=ds
     const dIn=r.t.match(/(\d{2})\.(\d{2})\.(\d{4})/);
     // monobank не ставить знак: надходження — зелені цифри (колір рядка дає телефон, APK 1.6+)
     const col=([...r.p].reverse().find(q=>amtsIn(q.t).length)||{}).c||'';
-    ops.push({v:x.v,cur:x.cur,dir:x.sign==='+'||col==='g'?'in':x.sign||col==='r'?'out':W_IN.test(r.t)||/^(від|от)[:\s]/i.test(m)?'in':'out',m:m.slice(0,40),d:dIn?dIn[3]+'-'+dIn[2]+'-'+dIn[1]:day,tm})}
+    ops.push({v:x.v,cur:x.cur,dir:x.sign==='+'||col==='g'?'in':x.sign||col==='r'?'out':W_IN.test(r.t)||/^(від|от)[:\s]/i.test(m)?'in':'out',m:cleanM(m).slice(0,40),d:dIn?dIn[3]+'-'+dIn[2]+'-'+dIn[1]:day,tm})}
   return{kind,pkg,bank,ops,bals}}
 // категорія: вивчене правило → член сім’ї → емодзі → словник → «Інше»
 const KW_DEF='атб, сільпо, сильпо, novus, ашан, фора, варус, metro → Продукти\nuklon, bolt, uber → Таксі\nwog, okko, socar, upg, shell → Пальне\nкиївстар, київстар, kyivstar, lifecell, vodafone → Зв’язок\nнова пошта, новая почта, nova poshta → Доставка\nанц, подорожник, аптека, apteka → Здоров’я\nsteam, google play, apple, netflix, spotify, youtube → Розваги\nкомунал, енерго, энерго, газ, вода, водоканал → Комуналка';
@@ -1959,7 +1963,7 @@ function stmtRows(ev){const ops=[];
   // PDF: рядок з датою і сумою
   const R=shotRows(ev);let last=null;
   for(const r of R){const dm=r.t.match(/(\d{2})\.(\d{2})\.(\d{4})/),AA=amtsIn(r.t),isB=a=>/залишок|остаток|баланс/i.test(r.t.slice(Math.max(0,a.i-20),a.i)),A=AA.filter(a=>!isB(a)),BB=AA.find(isB);
-    if(dm&&A.length){const x=A[0];last={d:dm[3]+'-'+dm[2]+'-'+dm[1],v:x.v,dir:x.sign==='+'?'in':x.sign?'out':W_IN.test(r.t)?'in':'out',m:stripEmo(r.t.slice(dm.index+10,x.i).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,'')).slice(0,60),cur:x.cur,bal:BB?BB.v:A.length>1?A[A.length-1].v:null};ops.push(last)}}
+    if(dm&&A.length){const x=A[0];last={d:dm[3]+'-'+dm[2]+'-'+dm[1],v:x.v,dir:x.sign==='+'?'in':x.sign?'out':W_IN.test(r.t)?'in':'out',m:cleanM(stripEmo(r.t.slice(dm.index+10,x.i).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,''))).slice(0,60),cur:x.cur,bal:BB?BB.v:A.length>1?A[A.length-1].v:null};ops.push(last)}}
   return{ops,bank:shotBank(R.slice(0,15).map(r=>r.t).join(' ')+' '+(ev.name||''))}}
 function pDate(s){s=String(s||'').trim();let m=s.match(/^(\d{2})[./](\d{2})[./](\d{4})/);if(m)return m[3]+'-'+m[2]+'-'+m[1];m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];
   if(/^\d{5}(\.\d+)?$/.test(s)){const d=new Date(Date.UTC(1899,11,30)+Math.floor(+s)*864e5);return ds(new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()))}return null}
