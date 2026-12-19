@@ -1895,8 +1895,12 @@ function shotParse(ev){const R=shotRows(ev),txt=R.map(r=>r.t).join('\n'),base=ds
     ops.push({v:main.v,cur:main.cur,dir:main.sign==='+'||W_IN.test(txt)?'in':'out',m:stripEmo(whoT).slice(0,40),d:dt?dt[3]+'-'+dt[2]+'-'+dt[1]:base,tm:dt?.[4]||'',fee:fee?fee.v:0});
     return{kind,pkg,bank,ops,bals}}
   let day=base;
+  // баланс картки вгорі екрана — не операція: підпис «Баланс»/«Власні кошти» рядком вище чи нижче, великий шрифт або сума без знака до першої дати
+  const hs=R.map(r=>r.h).sort((a,b)=>a-b),hMed=hs[Math.floor(hs.length/2)]||30,firstHead=R.findIndex(r=>dateHead(r.t,base)&&!amtsIn(r.t).length);
+  const balLbl=r=>r&&W_NOTOP.test(r.t)&&!amtsIn(r.t).length;
   for(let i=0;i<R.length;i++){const r=R[i],hd=dateHead(r.t,base);if(hd&&!amtsIn(r.t).length){day=hd;continue}
     if(W_NOTOP.test(r.t))continue;const A=amtsIn(r.t);if(!A.length)continue;const x=A[A.length-1];
+    if(balLbl(R[i-1])||balLbl(R[i+1])||r.h>hMed*1.6&&!x.sign||(firstHead>0&&i<firstHead&&!x.sign))continue;
     let m=stripEmo(r.t.slice(0,x.i).replace(/\b\d{1,2}:\d{2}\b/,'')).replace(/[\s:–-]+$/,'');
     const tm=(r.t.match(/\b(\d{1,2}:\d{2})\b/)||(R[i+1]&&!amtsIn(R[i+1].t).length?R[i+1].t.match(/\b(\d{1,2}:\d{2})\b/):null)||[])[1]||'';
     if(!m&&R[i-1]&&!amtsIn(R[i-1].t).length&&!dateHead(R[i-1].t,base))m=stripEmo(R[i-1].t.replace(/\b\d{1,2}:\d{2}\b/,''));
