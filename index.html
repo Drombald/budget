@@ -1747,11 +1747,11 @@ function bankParse(ev){
     if(!amt)amt=x}if(amt&&bal)break}
   if(!amt)return null;
   const low=all.toLowerCase(),pkg=ev.pkg||'',bank=(BKP[pkg]||[pkg])[0];
-  let dir='out',unsure=false;
-  if(amt.sign==='+'||/зарахув|надходж|поповнен|отримал|повернен|кешбек|зачислен|поступлен|пополнен|получен|возврат|кэшбэк|👈|⬅/.test(low))dir='in';
+  let dir='out',unsure=false,weak=false;
+  if(amt.sign==='+'||/зарахув|надходж|поповнен|отримал|повернен|кешбек|зачислен|поступлен|пополнен|получен|возврат|кэшбэк|👈|⬅|(переказ|перевод) (від|от) /.test(low)||/(^|\n)\s*(від|от)[:\s]/i.test(all))dir='in';
   else if(amt.sign==='-'||amt.sign==='−'||/списан|оплат|покупк|витрат|расход/.test(low))dir='out';
   else if(/👉|переказ|переказали|відправлен|перевод|отправлен/.test(low))dir='transfer';
-  else if(pkg!=='com.ftband.mono'&&pkg!==BK_WALLET)unsure=true;
+  else if(pkg!=='com.ftband.mono'&&pkg!==BK_WALLET)unsure=true;else if(pkg!==BK_WALLET)weak=true;
   let l4='';const c4=all.match(/(?:••|\*{1,}|x{2,}|х{2,})\s?(\d{4})(?!\d)/i)||all.match(/картк[аиуі]?\s*№?\s*(\d{4})(?!\d)/i);if(c4)l4=c4[1];
   let merchant='',hint='',pbank=bank;
   const emo=BKEMO.find(([e])=>title.includes(e));if(emo)hint=emo[1];
@@ -1759,13 +1759,41 @@ function bankParse(ev){
   else{const rest=parts.map(p=>p.replace(BK_AMT,' ')).join(' ').replace(/(баланс|залишок|доступно)[^\n]*/gi,' ').replace(/(••|\*+)\s?\d{4}/g,' ');
     merchant=stripEmo(rest).replace(/^[\s:.,–-]+|[\s:.,–-]+$/g,'').slice(0,40)}
   if(/^(покупка|оплата|списання|списание|зарахування|зачисление|переказ|перевод)$/i.test(merchant))merchant='';
-  return{amount:amt.v,cur:amt.cur,dir,unsure,merchant,hint,bank:pbank,pbank:bank,cardLast4:l4,balance:bal?bal.v:null,ts:+ev.ts||Date.now(),pkg,key:ev.key||'',pat:bkPat(stripEmo(title))}}
+  return{amount:amt.v,cur:amt.cur,dir,unsure,weak,merchant,hint,bank:pbank,pbank:bank,cardLast4:l4,balance:bal?bal.v:null,ts:+ev.ts||Date.now(),pkg,key:ev.key||'',pat:bkPat(stripEmo(title))}}
 // рахунок для події: вивчена картка → вивчений банк → рахунок того ж банку (поле bank або назва) → останній
 function bkAcc(p,B){const k=p.pkg+'|'+p.cardLast4;if(p.cardLast4&&acc(B.cards[k]))return[B.cards[k],1];{const n4=p.cardLast4&&S.cfg.accs.find(a=>a.name.includes(p.cardLast4));if(n4)return[n4.id,1]}if(acc(B.cards[p.pkg+'|']))return[B.cards[p.pkg+'|'],1];
   const pre=(BKP[p.pkg]||[])[1],nm=String(p.bank||'').toLowerCase().split(/\s+/)[0];
   const a=S.cfg.accs.find(a=>pre&&a.bank===pre&&a.type!=='credit')||S.cfg.accs.find(a=>pre&&a.bank===pre)||(nm.length>2&&S.cfg.accs.find(a=>a.name.toLowerCase().includes(nm)));
   if(a)return[a.id,0];const l=LS.get('lastAcc');return[acc(l)?l:(S.cfg.accs.find(x=>x.type==='debit')||S.cfg.accs[0])?.id,0]}
 const bkAuto=()=>allTx().filter(t=>t.auto&&t.src);
+/* ---------- переказ між своїми рахунками: два сповіщення різних банків з близькими сумами ----------
+   Більша сума — пішла, менша — прийшла, різниця — комісія. Напрям одного зі сповіщень може бути невідомий (NovaPay пише лише «➡️»).
+   Покупки (емодзі/категорія/Google Гаманець/назва магазину без слова «переказ») не склеюються. */
+const pairTol=(inn,weak)=>weak?inn*0.05+5:inn*0.06+10;
+const pairBuy=t=>t.t==='e'&&(t.src.wal||t.src.h||t.src.p===BK_WALLET||(t.src.dir!=='transfer'&&t.c&&t.c!=='Інше'&&t.c!==FT));
+function pairEval(a,b){const db=a.src.p!==b.src.p;if(a.chk&&b.chk||(!db&&a.acc===b.acc))return null;
+  const kn=t=>(t.src.u||t.src.w)?'':t.t,ka=kn(a),kb=kn(b);if(ka&&ka===kb)return null;const weak=!ka||!kb;if(weak&&!db)return null;
+  let o,i;if(ka==='e'||kb==='i'){o=a;i=b}else if(ka==='i'||kb==='e'){o=b;i=a}else if(a.src.v===b.src.v)[o,i]=a.src.ts<=b.src.ts?[a,b]:[b,a];else[o,i]=a.src.v>b.src.v?[a,b]:[b,a];
+  const shop=t=>t.src.m&&t.src.dir!=='transfer'&&t.t==='e';if(weak&&(shop(a)||shop(b)))return null;
+  const nt=t=>t.src.nt||t.src.file;let dt=Math.abs(a.src.ts-b.src.ts)/6e4;
+  if(nt(a)||nt(b)){if(weak||a.d!==b.d)return null;dt=30}else if(dt>(weak||shop(o)?10:30))return null;
+  const f=r2(o.src.v-i.src.v);return f>-0.005&&f<=pairTol(i.src.v,weak)?{o,i,f:Math.max(0,f),weak,dt}:null}
+function bkPairAll(){const P=bkAuto().filter(t=>t.t!=='x'&&!t.fee&&!t.src.adj&&!t.src.np&&t.src.cur==='UAH'&&t.src.v>0&&Date.now()-(t.src.ts||0)<(t.chk?1:7)*864e5&&!pairBuy(t)),C=[];
+  for(let x=0;x<P.length;x++)for(let y=x+1;y<P.length;y++){const e=pairEval(P[x],P[y]);if(e)C.push(e)}
+  C.sort((a,b)=>(a.weak?1:0)-(b.weak?1:0)||a.f/a.i.src.v-b.f/b.i.src.v||a.dt-b.dt);const used=new Set(),done=[];
+  for(const{o,i,f}of C){if(used.has(o.id)||used.has(i.id))continue;used.add(o.id);used.add(i.id);
+    const nw={...o,t:'x',a:r2(i.src.v),to:i.acc,chk:0,n:'Переказ між рахунками',src:{...o.src,ok:o.src.ok&&i.src.ok&&o.acc!==i.acc?1:0,u:0,w:0,fee:f,k2:i.src.k||'',b2:i.src.b||'',pin:{p:i.src.p,l4:i.src.l4||''},half:[o,i]}};
+    delete nw.c;delete nw.fa;putTx(o,nw);delTx(i);
+    if(f>0.005)addTx({id:uid(),t:'e',a:f,c:FEE,acc:o.acc,d:o.d,n:'Комісія: переказ',fee:o.id},true);
+    done.push({o:o.id,i:i.id,f})}
+  return done}
+// помилково склеєне: повернути два окремі записи (і більше їх не склеювати)
+function bkSplit(t){feesOf(t.id).forEach(delTx);const[o,i]=t.src.half;putTx(t,{...o,chk:0,src:{...o.src,np:1}});
+  delete S.dead[i.id];const n={...i,chk:0,u:Date.now(),src:{...i.src,np:1}},m=mk(n.d);(S.months[m]=S.months[m]||[]).push(n);saveMonth(m)}
+// напрям за балансом: порівнюємо з попереднім «Баланс» тієї ж картки
+function dirByBal(p){if(p.balance==null)return;const L=LS.get('bankLast')||{},k=p.pkg+'|'+p.cardLast4,pr=L[k];
+  if(pr!=null&&(p.unsure||p.weak)){const e=x=>Math.abs(x)<0.02;if(e(p.balance-pr-p.amount)){p.dir='in';p.unsure=p.weak=false}else if(e(pr-p.balance-p.amount)){p.dir='out';p.unsure=p.weak=false}}
+  L[k]=p.balance;LS.set('bankLast',L)}
 function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
   const raw=(LS.get('bankRaw')||[]).filter(r=>Date.now()-(r.ts||0)<7*864e5);let n=0;
   for(const ev of evs.sort((a,b)=>(a.ts||0)-(b.ts||0))){if(BK_OTP.test([ev.title,ev.text,ev.big].join(' ')))continue;// коди не зберігаємо навіть у журналі
@@ -1776,30 +1804,26 @@ function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
     const p=bankParse(ev);if(!p){r.r='не транзакція';continue}
     if(B.ign.includes(p.pkg+'|'+p.pat)){r.r='ігнор';continue}
     const AT=bkAuto(),near=(t,min)=>Math.abs((t.src.ts||0)-p.ts)<=min*6e4;
-    if(AT.some(t=>t.src.k&&t.src.k===p.key&&t.src.v===p.amount&&near(t,60))){r.r='повтор';continue}
+    if(p.key&&AT.some(t=>(t.src.k===p.key&&t.src.v===p.amount||t.src.k2===p.key&&t.a===p.amount)&&near(t,60))){r.r='повтор';continue}
     // та сама покупка з банку і з Google Гаманця (≤ 3 хв): лишаємо одну, пріоритет — банк
     const dup=AT.find(t=>t.src.v===p.amount&&t.src.cur===p.cur&&near(t,3)&&t.src.p!==p.pkg&&(t.src.p===BK_WALLET||p.pkg===BK_WALLET));
-    if(dup){if(p.pkg!==BK_WALLET){const nw={...dup,src:{...dup.src,p:p.pkg,b:p.pbank,m:p.merchant||dup.src.m,l4:p.cardLast4||dup.src.l4,k:p.key}};
+    if(dup){if(p.pkg!==BK_WALLET){const nw={...dup,src:{...dup.src,wal:1,p:p.pkg,b:p.pbank,m:p.merchant||dup.src.m,l4:p.cardLast4||dup.src.l4,k:p.key}};
         if(!dup.src.ok){const[ac,sure]=bkAcc(p,B);nw.acc=ac;nw.src.ok=sure}if(p.merchant&&!dup.chk)nw.n=p.merchant;putTx(dup,nw)}
-      else if(!dup.src.m&&p.merchant){putTx(dup,{...dup,n:dup.n||p.merchant,src:{...dup.src,m:p.merchant}})}
+      else putTx(dup,{...dup,n:dup.n||p.merchant,src:{...dup.src,wal:1,m:dup.src.m||p.merchant}});
       r.r='дубль';continue}
     const[ac,sure]=bkAcc(p,B),d=ds(new Date(p.ts));
-    // вхідний і вихідний рух на ту саму суму між своїми рахунками (≤ 10 хв) → переказ між рахунками
-    const fOf=t=>{const out=p.dir==='in'?t.src.v:p.amount,inn=p.dir==='in'?p.amount:t.src.v,f=r2(out-inn);return f>-0.005&&f<=Math.max(50,inn*0.05)?f:null};
-    const pair=p.cur==='UAH'?AT.filter(t=>!t.chk&&t.t!=='x'&&t.src.cur==='UAH'&&near(t,30)&&t.acc!==ac&&(p.dir==='in'?t.t==='e':t.t==='i'&&p.dir!=='in')&&fOf(t)!=null).sort((a,b)=>fOf(a)-fOf(b)||Math.abs(a.src.ts-p.ts)-Math.abs(b.src.ts-p.ts))[0]:null;
-    if(pair){const f=fOf(pair),from=p.dir==='in'?pair.acc:ac,to=p.dir==='in'?ac:pair.acc,inn=p.dir==='in'?p.amount:pair.src.v;
-      const nw={...pair,t:'x',a:r2(inn),acc:from,to,n:'Переказ між рахунками',src:{...pair.src,fee:f||0}};delete nw.c;putTx(pair,nw);
-      if(f>0.005)addTx({id:uid(),t:'e',a:f,c:FEE,acc:from,d:pair.d,n:'Комісія: переказ',fee:pair.id},true);r.r='переказ'+(f>0.005?' + комісія '+f:'');n++;continue}
-    {const dr=B.dirs[bkMerchKey(p.merchant)];if(dr&&p.dir!=='transfer'){p.dir=dr==='i'?'in':'out';p.unsure=false}}
+    dirByBal(p);
+    {const dr=B.dirs[bkMerchKey(p.merchant)];if(dr&&p.dir!=='transfer'){p.dir=dr==='i'?'in':'out';p.unsure=p.weak=false}}
     const isIn=p.dir==='in',[c,cs]=catOf(p.merchant,p.dir,p.hint);
     const t={id:uid(),t:isIn?'i':'e',a:r2(p.cur==='UAH'||!fxRate(p.cur)?p.amount:p.amount*fxRate(p.cur)),c,acc:ac,d,n:p.merchant||(p.dir==='transfer'?'Переказ':''),auto:1,chk:0,
-      src:{p:p.pkg,b:p.pbank,m:p.merchant,l4:p.cardLast4,v:p.amount,cur:p.cur,ts:p.ts,k:p.key,ok:sure,dir:p.dir,u:p.unsure?1:0,cat:cs}};
+      src:{p:p.pkg,b:p.pbank,m:p.merchant,l4:p.cardLast4,v:p.amount,cur:p.cur,ts:p.ts,k:p.key,ok:sure,dir:p.dir,u:p.unsure?1:0,w:p.weak?1:0,h:p.hint?1:0,cat:cs}};
     if(p.cur!=='UAH'&&isFxAcc(ac))t.fa=p.amount;
     t.u=Date.now();t.by=ME.name;const m=mk(d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);r.r='запис';r.tx=t.id;n++;bkBalCheck(p,ac,sure)}
-  LS.set('bankRaw',raw.slice(-500));try{bkBalRun()}catch(e){console.error("bkBalRun",e)}return n}
+  for(const x of bkPairAll())for(const r of raw)if(r.tx===x.o||r.tx===x.i)r.r='переказ'+(x.f>0.005?' + комісія '+x.f:'');
+  LS.set('bankRaw',raw.slice(-500));try{bkBalRun();bkPairAll()}catch(e){console.error("bkBalRun",e)}return n}
 function bankPull(say){if(!AB||!AB.takeBankEvents)return 0;
   if(!LS.get('shotClean1')){for(const t of bkAuto())if(t.src.shot&&t.n&&t.n===t.src.m){const c=cleanM(t.n);if(c!==t.n)putTx(t,{...t,n:c,src:{...t.src,m:c}})}LS.set('shotClean1',1)}let a=[];try{a=JSON.parse(AB.takeBankEvents()||'[]')}catch(e){}
-  const n=bankProcess(a);if(a.length)render();const m=window.__reconMsg;window.__reconMsg='';if(m||(say&&n))toast([n?'Автозапис з банку: '+n:'',m].filter(Boolean).join('. '));return n}
+  const n=bankProcess(a),pr=a.length?0:bkPairAll().length;if(a.length||pr)render();const m=window.__reconMsg;window.__reconMsg='';if(m||(say&&n))toast([n?'Автозапис з банку: '+n:'',m].filter(Boolean).join('. '));return n}
 const bkPend=()=>bkAuto().filter(t=>!t.chk).sort((a,b)=>(b.src.ts||0)-(a.src.ts||0));
 window.appBankEvent=()=>{bankPull(true)};
 let bkShown=0;
@@ -1807,7 +1831,7 @@ function bankAsk(){if(!bkPend().length||!$('#mdl').hidden||midInput()||Date.now(
 function bankReview(){const L=bkPend(),xtra=shotLastHTML()+reconHTML();if(!L.length&&!xtra){close();render();if(LS.get('stmtRep'))stmtReport();return}
   const tm=x=>new Date(x.src.ts||x.u).toLocaleString('uk-UA',x.src.nt||x.src.file?{day:'numeric',month:'short'}:{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   const row=t=>`<div class="box" data-bt="${h(t.id)}" style="margin:0 0 8px;padding:8px">
-    <div class="sub" style="margin:0 0 4px">${t.src.shot?'📷 ':t.src.file?'📄 ':''}${tm(t)} · ${h(t.src.b||(t.src.shot?'банк не визначено':''))}${t.src.l4?' ••'+h(t.src.l4):''}${t.src.m?' · <b>'+h(t.src.m)+'</b>':''}${t.src.u?' · <span class="neg">перевірте напрям</span>':''}${t.t==='x'?' · переказ між рахунками'+(t.src.fee>0.005?' (+ комісія '+fmt(t.src.fee,2)+')':''):''}${t.src.cat===0&&t.t!=='x'?' · <span class="neg">визначте категорію</span>':''}</div>${t.src.maybe&&bkFind(t.src.maybe)?`<div class="sub" style="margin:0 0 4px;color:var(--warn,#c90)">можливо, вже є: ${h(bkFind(t.src.maybe).n||bkFind(t.src.maybe).c||'')} ${fd(bkFind(t.src.maybe).d)} ${fmt(bkFind(t.src.maybe).a)}. Це той самий? <button type="button" class="btn sm" data-a="bkSame" data-id="${h(t.id)}">Так, видалити новий</button></div>`:''}
+    <div class="sub" style="margin:0 0 4px">${t.src.shot?'📷 ':t.src.file?'📄 ':''}${tm(t)} · ${h(t.src.b||(t.src.shot?'банк не визначено':''))}${t.src.l4?' ••'+h(t.src.l4):''}${t.src.m?' · <b>'+h(t.src.m)+'</b>':''}${t.src.u?' · <span class="neg">перевірте напрям</span>':''}${t.t==='x'?(t.src.b2?' → '+h(t.src.b2):'')+' · переказ між рахунками'+(t.src.fee>0.005?' (+ комісія '+fmt(t.src.fee,2)+')':'')+(t.to===t.acc?' · <span class="neg">оберіть другий рахунок</span>':''):''}${t.src.cat===0&&t.t!=='x'?' · <span class="neg">визначте категорію</span>':''}</div>${t.src.maybe&&bkFind(t.src.maybe)?`<div class="sub" style="margin:0 0 4px;color:var(--warn,#c90)">можливо, вже є: ${h(bkFind(t.src.maybe).n||bkFind(t.src.maybe).c||'')} ${fd(bkFind(t.src.maybe).d)} ${fmt(bkFind(t.src.maybe).a)}. Це той самий? <button type="button" class="btn sm" data-a="bkSame" data-id="${h(t.id)}">Так, видалити новий</button></div>`:''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
      <input class="bkA" inputmode="decimal" value="${h(t.a)}" style="width:90px">
      <select class="bkT">${opt([['e','Витрата'],['i','Дохід'],['x','Переказ']],t.t)}</select><select class="bkC"${t.t==='x'?' hidden':''}>${opt((t.t==='i'?S.cfg.inc:S.cfg.exp).map(x=>[x,x]),t.c)}</select><select class="bkAc" title="${t.t==='x'?'Звідки':'Рахунок'}"${t.src.ok?'':' style="outline:2px solid var(--warn,#e0a000)"'}>${accOpts(t.acc)}</select><span class="bkArr"${t.t==='x'?'':' hidden'}>→</span><select class="bkTo" title="Куди"${t.t==='x'?'':' hidden'}>${accOpts(t.to||t.acc)}</select>
@@ -1820,6 +1844,7 @@ function bankReview(){const L=bkPend(),xtra=shotLastHTML()+reconHTML();if(!L.len
     [...(L.length?[{t:'Підтвердити всі',c:'pri',f:()=>{for(const t of bkPend())bkConfirm(t.id);LS.set('shotLast',null);close();render();toast('Підтверджено');if(LS.get('stmtRep'))stmtReport()}}]:[]),{t:L.length?'Пізніше':'Закрити',f:()=>{LS.set('shotLast',null);close();render()}}]);
   if($('#bkAll'))$('#bkAll').onchange=e=>{const v=e.target.value;if(!v)return;for(const t of L)if(t.src.shot||t.src.file){const s=document.querySelector(`[data-bt="${CSS.escape(t.id)}"] .bkAc`);if(s){s.value=v;s.style.outline=''}}};
   $('#mf').addEventListener('change',e=>{if(!e.target.classList.contains('bkT'))return;const box=e.target.closest('[data-bt]'),ty=e.target.value,q=c=>box.querySelector(c),t0=bkFind(box.dataset.bt);
+    if(t0&&t0.t==='x'&&t0.src.half&&ty!=='x'){bkSplit(t0);toast('Розділено на два окремі записи');return bankReview()}
     const x=ty==='x';q('.bkC').hidden=x;q('.bkTo').hidden=!x;q('.bkArr').hidden=!x;q('.bkAc').title=x?'Звідки':'Рахунок';
     if(x&&t0){const other=(S.cfg.accs.find(a=>a.id!==t0.acc)||{}).id||t0.acc;if(t0.t==='i'){q('.bkTo').value=t0.acc;q('.bkAc').value=other}else{q('.bkAc').value=t0.acc;q('.bkTo').value=other}}
     else q('.bkC').innerHTML=opt((ty==='i'?S.cfg.inc:S.cfg.exp).map(x=>[x,x]),ty==='i'?(S.cfg.inc.includes('Інше')?'Інше':S.cfg.inc[0]):'Інше')})}
@@ -1829,12 +1854,14 @@ function bkConfirm(id){const t=bkFind(id);if(!t)return;const box=document.queryS
     nw.t=q('.bkT').value;if(nw.t==='x'){nw.to=q('.bkTo').value;delete nw.c}else{nw.c=q('.bkC').value;delete nw.to}}
   if(nw.t==='x'&&nw.to===nw.acc)return toast('Для переказу оберіть різні рахунки');
   if(nw.t==='x'&&t.t!=='x'){const other=t.t==='i'?nw.acc:nw.to;// протилежний рух на другому рахунку
-    const o=bkAuto().find(z=>z.id!==t.id&&!z.chk&&z.acc===other&&z.t===(t.t==='i'?'e':'i')&&Math.abs((z.src.ts||0)-(t.src.ts||0))<=36e5);
-    if(o){const out=t.t==='i'?o.a:nw.a,inn=t.t==='i'?nw.a:o.a,f=r2(out-inn);if(f>-0.005&&f<=Math.max(50,inn*0.05)){nw.a=inn;delTx(o);if(f>0.005)addTx({id:uid(),t:'e',a:f,c:FEE,acc:nw.acc,d:nw.d,n:'Комісія: переказ',fee:nw.id},true)}}}
+    const o=bkAuto().find(z=>z.id!==t.id&&!z.chk&&z.t!=='x'&&z.acc===other&&(z.t===(t.t==='i'?'e':'i')||z.src.u||z.src.w)&&Math.abs((z.src.ts||0)-(t.src.ts||0))<=36e5);
+    if(o){const out=t.t==='i'?o.a:nw.a,inn=t.t==='i'?nw.a:o.a,f=r2(out-inn);if(f>-0.005&&f<=pairTol(inn)){nw.a=inn;t.src={...t.src,k2:o.src.k||''};delTx(o);if(f>0.005)addTx({id:uid(),t:'e',a:f,c:FEE,acc:nw.acc,d:nw.d,n:'Комісія: переказ',fee:nw.id},true)}}}
   if(nw.t!=='x'){const mk_=bkMerchKey(t.src.m);if(mk_&&nw.t==='e'&&(nw.c!==t.c||B.rules[mk_]))B.rules[mk_]=nw.c;
     if(mk_&&t.t!=='x'&&nw.t!=='x'&&(nw.t!==t.t||B.dirs[mk_]))B.dirs[mk_]=nw.t;
     if(nw.acc!==t.acc||!t.src.ok){B.cards[t.src.p+'|'+(t.src.l4||'')]=nw.acc;if(!t.src.l4||!B.cards[t.src.p+'|'])B.cards[t.src.p+'|']=nw.acc}}
-  nw.src={...t.src,ok:1};bkSave(B);putTx(t,nw)}
+  if(nw.t==='x'&&t.src.pin){const lr=(x,id)=>{B.cards[x.p+'|'+(x.l4||'')]=id;if(!acc(B.cards[x.p+'|']))B.cards[x.p+'|']=id};lr(t.src,nw.acc);lr(t.src.pin,nw.to);
+    for(const f of feesOf(t.id))if(f.acc!==nw.acc)putTx(f,{...f,acc:nw.acc})}
+  nw.src={...t.src,ok:1};delete nw.src.half;bkSave(B);putTx(t,nw)}
 Object.assign(A,{
   bkRev:()=>{bkShown=Date.now();bankReview()},
   bkOk:b=>{bkConfirm(b.dataset.id);bankReview()},
@@ -2101,12 +2128,14 @@ function autoRecon(accId,bank,d0,label){const a=acc(accId);if(!a||!autoOn()||ban
     for(const t of C)if(e(g(t))){pick=[t];break}
     if(!pick)a2:for(let i=0;i<C.length;i++)for(let j=i+1;j<C.length;j++)if(e(g(C[i])+g(C[j]))){pick=[C[i],C[j]];break a2}
     if(!pick)a3:for(let i=0;i<Math.min(C.length,14);i++)for(let j=i+1;j<Math.min(C.length,14);j++)for(let k=j+1;k<Math.min(C.length,14);k++)if(e(g(C[i])+g(C[j])+g(C[k]))){pick=[C[i],C[j],C[k]];break a3}
-    if(pick){for(const t of pick){const F=feesOf(t.id);delTx(t);F.forEach(delTx);bkFixLog({k:'del',acc:accId,tx:t,fees:F,why:label});res.del.push(t)}d=0}
+    const fl=C.find(t=>!t.chk&&t.src&&(t.src.u||t.src.w)&&Math.abs(-2*eff(t)-d)<0.01);
+    if(fl){const ty=fl.t==='e'?'i':'e';putTx(fl,{...fl,t:ty,c:catOf(fl.src.m,ty==='i'?'in':'out','')[0],src:{...fl.src,u:0,w:0,dir:ty==='i'?'in':'out'}});res.flip=1;d=0}
+    else if(pick){for(const t of pick){const F=feesOf(t.id);delTx(t);F.forEach(delTx);bkFixLog({k:'del',acc:accId,tx:t,fees:F,why:label});res.del.push(t)}d=0}
     if(Math.abs(d)>=1){const inc=d>0,c=ensCat(inc?S.cfg.inc:S.cfg.exp,'Невраховане');
       const t={id:uid(),t:inc?'i':'e',a:Math.abs(d),c,acc:accId,d:d0,n:'Різниця з банком',auto:1,chk:0,src:{p:'adj',b:label,m:'Різниця з банком',v:Math.abs(d),cur:'UAH',ts:pd(d0).getTime()+43200000,ok:1,adj:1,cat:1},u:Date.now(),by:ME.name};
       const m=mk(d0);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);bkFixLog({k:'adj',acc:accId,tx:t,why:label});res.adj=d}}
   a.rc={d:today(),b:r2(calcBal()[accId]||0)};a.u=Date.now();saveCfg();return res}
-const reconTxt=r=>!r?'':r.ok?'«'+r.acc+'» ✓ збігається з банком':'«'+r.acc+'» підтягнуто під банк'+(r.del.length?': видалено помилкових '+r.del.length+' ('+r.del.map(t=>fmt(t.a)).join(', ')+')':'')+(r.adj?(r.del.length?',':':')+' різниця '+(r.adj>0?'+':'−')+fmt(Math.abs(r.adj)):'');
+const reconTxt=r=>!r?'':r.ok?'«'+r.acc+'» ✓ збігається з банком':'«'+r.acc+'» підтягнуто під банк'+(r.flip?': виправлено напрям запису':'')+(r.del.length?': видалено помилкових '+r.del.length+' ('+r.del.map(t=>fmt(t.a)).join(', ')+')':'')+(r.adj?(r.del.length?',':':')+' різниця '+(r.adj>0?'+':'−')+fmt(Math.abs(r.adj)):'');
 // «Баланс» зі сповіщень: беремо останній по кожному рахунку і звіряємо після обробки всієї пачки
 let bkBalQ={};
 function bkBalRun(){const Q=bkBalQ;bkBalQ={};const out=[];
