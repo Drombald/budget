@@ -1773,16 +1773,17 @@ const pairTol=(inn,weak)=>weak?inn*0.05+5:inn*0.06+10;
 const pairBuy=t=>t.t==='e'&&(t.src.wal||t.src.h||t.src.p===BK_WALLET||(t.src.dir!=='transfer'&&t.c&&t.c!=='Інше'&&t.c!==FT));
 function pairEval(a,b){const db=a.src.p!==b.src.p;if(a.chk&&b.chk||(!db&&a.acc===b.acc))return null;
   const kn=t=>(t.src.u||t.src.w)?'':t.t,ka=kn(a),kb=kn(b);if(ka&&ka===kb)return null;const weak=!ka||!kb;if(weak&&!db)return null;
-  let o,i;if(ka==='e'||kb==='i'){o=a;i=b}else if(ka==='i'||kb==='e'){o=b;i=a}else if(a.src.v===b.src.v)[o,i]=a.src.ts<=b.src.ts?[a,b]:[b,a];else[o,i]=a.src.v>b.src.v?[a,b]:[b,a];
+  let o,i,amb=0;if(ka==='e'||kb==='i'){o=a;i=b}else if(ka==='i'||kb==='e'){o=b;i=a}else if(a.src.v===b.src.v){[o,i]=a.src.ts<=b.src.ts?[a,b]:[b,a];amb=1}else[o,i]=a.src.v>b.src.v?[a,b]:[b,a];
   const shop=t=>t.src.m&&t.src.dir!=='transfer'&&t.t==='e';if(weak&&(shop(a)||shop(b)))return null;
   const nt=t=>t.src.nt||t.src.file;let dt=Math.abs(a.src.ts-b.src.ts)/6e4;
   if(nt(a)||nt(b)){if(weak||a.d!==b.d)return null;dt=30}else if(dt>(weak||shop(o)?10:30))return null;
-  const f=r2(o.src.v-i.src.v);return f>-0.005&&f<=pairTol(i.src.v,weak)?{o,i,f:Math.max(0,f),weak,dt}:null}
+  const f=r2(o.src.v-i.src.v);return f>-0.005&&f<=pairTol(i.src.v,weak)?{o,i,f:Math.max(0,f),weak,dt,amb}:null}
 function bkPairAll(){const P=bkAuto().filter(t=>t.t!=='x'&&!t.fee&&!t.src.adj&&!t.src.np&&t.src.cur==='UAH'&&t.src.v>0&&Date.now()-(t.src.ts||0)<(t.chk?1:7)*864e5&&!pairBuy(t)),C=[];
   for(let x=0;x<P.length;x++)for(let y=x+1;y<P.length;y++){const e=pairEval(P[x],P[y]);if(e)C.push(e)}
-  C.sort((a,b)=>(a.weak?1:0)-(b.weak?1:0)||a.f/a.i.src.v-b.f/b.i.src.v||a.dt-b.dt);const used=new Set(),done=[];
-  for(const{o,i,f}of C){if(used.has(o.id)||used.has(i.id))continue;used.add(o.id);used.add(i.id);
-    const nw={...o,t:'x',a:r2(i.src.v),to:i.acc,chk:0,n:'Переказ між рахунками',src:{...o.src,ok:o.src.ok&&i.src.ok&&o.acc!==i.acc?1:0,u:0,w:0,fee:f,k2:i.src.k||'',b2:i.src.b||'',pin:{p:i.src.p,l4:i.src.l4||''},half:[o,i]}};
+  // порядок сповіщень не важливий; з кількох варіантів — найближчі за часом (до хвилини), далі точніший напрям і менша різниця
+  C.sort((a,b)=>Math.round(a.dt)-Math.round(b.dt)||(a.weak?1:0)-(b.weak?1:0)||a.f/a.i.src.v-b.f/b.i.src.v||a.dt-b.dt);const used=new Set(),done=[];
+  for(const{o,i,f,amb}of C){if(used.has(o.id)||used.has(i.id))continue;used.add(o.id);used.add(i.id);
+    const nw={...o,t:'x',a:r2(i.src.v),to:i.acc,chk:0,n:'Переказ між рахунками',src:{...o.src,ok:o.src.ok&&i.src.ok&&o.acc!==i.acc?1:0,u:amb,w:0,fee:f,k2:i.src.k||'',b2:i.src.b||'',pin:{p:i.src.p,l4:i.src.l4||''},half:[o,i]}};
     delete nw.c;delete nw.fa;putTx(o,nw);delTx(i);
     if(f>0.005)addTx({id:uid(),t:'e',a:f,c:FEE,acc:o.acc,d:o.d,n:'Комісія: переказ',fee:o.id},true);
     done.push({o:o.id,i:i.id,f})}
