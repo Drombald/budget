@@ -1756,23 +1756,37 @@ function bankParse(ev){
   else if(/(^|[\s(])(з|із|зі|с|со) (картк|карт|рахунк|счет|счёт)/.test(low)){dir='in';weak=true}
   else if(/переказ|перевод/.test(low)){dir='transfer';weak=true}
   else if(pkg!=='com.ftband.mono'&&pkg!==BK_WALLET)unsure=true;else if(pkg!==BK_WALLET)weak=true;
-  let l4='';const c4=all.match(/(?:••|\*{1,}|x{2,}|х{2,})\s?(\d{4})(?!\d)/i)||all.match(/картк[аиуі]?\s*№?\s*(\d{4})(?!\d)/i);if(c4)l4=c4[1];
+  let l4='';const c4=all.match(/(?:[•·∙●*]+|\.{2,}|…|x{2,}|х{2,}|#)\s?(\d{4})(?![\d.,]\d|\d)/i)||all.match(/(?:картк[а-яіїє]*|карт[аыуоі]й?|рахун[а-яіїє]*|card|visa|mastercard|закінчу[а-яіїє]* на|ending in)\s*[№:(-]*\s*(\d{4})(?![\d.,]\d|\d)/i);if(c4)l4=c4[1];
   let merchant='',hint='',pbank=bank;
   const emo=BKEMO.find(([e])=>title.includes(e));if(emo)hint=emo[1];
   if(pkg===BK_WALLET){merchant=title.trim();const w=text.split(/[–—-]/).slice(1).join('-').trim();if(w)pbank=w.replace(/(••|\*+)\s?\d{4}/,'').trim()||bank}
   else{const rest=parts.map(p=>p.replace(BK_AMT,' ')).join(' ').replace(/(баланс|залишок|доступно)[^\n]*/gi,' ').replace(/(••|\*+)\s?\d{4}/g,' ');
     merchant=stripEmo(rest).replace(/^[\s:.,–-]+|[\s:.,–-]+$/g,'').slice(0,40)}
   if(/^(покупка|оплата|списання|списание|зарахування|зачисление|переказ|перевод)$/i.test(merchant))merchant='';
-  return{amount:amt.v,cur:amt.cur,v2:amt2?amt2.v:0,cur2:amt2?amt2.cur:'',dir,unsure,weak,arrow,merchant,hint,bank:pbank,pbank:bank,cardLast4:l4,balance:bal?bal.v:null,ts:+ev.ts||Date.now(),pkg,key:ev.key||'',pat:bkPat(stripEmo(title))}}
+  return{wtxt:pkg===BK_WALLET?text+' '+big:'',amount:amt.v,cur:amt.cur,v2:amt2?amt2.v:0,cur2:amt2?amt2.cur:'',dir,unsure,weak,arrow,merchant,hint,bank:pbank,pbank:bank,cardLast4:l4,balance:bal?bal.v:null,ts:+ev.ts||Date.now(),pkg,key:ev.key||'',pat:bkPat(stripEmo(title))}}
 // рахунок для події: вивчена картка → вивчений банк → рахунок того ж банку (поле bank або назва) → останній
 function bkAcc(p,B){
   // валютне поповнення чи обмін — на валютний рахунок (покупка в $ гривневою карткою лишається на картці)
   if(p.cur&&p.cur!=='UAH'&&(p.dir==='in'||!p.merchant||p.dir==='transfer'||BK_P2P.test(p.merchant))){const l=B.cards[p.pkg+'|'+p.cur];if(isFxAcc(l))return[l,1];
     const F=S.cfg.accs.filter(a=>a.type==='fx'&&a.cur===p.cur),pr=(BKP[p.pkg]||[])[1],f=F.find(a=>pr&&a.bank===pr)||F.find(a=>simM(a.name,p.bank)>=0.5)||F[0];if(f)return[f.id,0]}
-  const k=p.pkg+'|'+p.cardLast4;if(p.cardLast4&&acc(B.cards[k]))return[B.cards[k],1];{const n4=p.cardLast4&&S.cfg.accs.find(a=>a.name.includes(p.cardLast4));if(n4)return[n4.id,1]}if(acc(B.cards[p.pkg+'|']))return[B.cards[p.pkg+'|'],1];
-  const pre=(BKP[p.pkg]||[])[1],nm=String(p.bank||'').toLowerCase().split(/\s+/)[0];
-  const a=S.cfg.accs.find(a=>pre&&a.bank===pre&&a.type!=='credit')||S.cfg.accs.find(a=>pre&&a.bank===pre)||(nm.length>2&&S.cfg.accs.find(a=>a.name.toLowerCase().includes(nm)));
-  if(a)return[a.id,0];const l=LS.get('lastAcc');return[acc(l)?l:(S.cfg.accs.find(x=>x.type==='debit')||S.cfg.accs[0])?.id,0]}
+  // сповіщення банку — завжди про картку, тож готівку не пропонуємо ніколи (навіть якщо її колись запам'ятали)
+  const L4=p.cardLast4,A=S.cfg.accs.filter(a=>a.type!=='cash'&&a.type!=='fx'),ok=id=>{const a=acc(id);return a&&a.type!=='cash'?id:''};
+  if(L4){const l=ok(B.cards[p.pkg+'|'+L4])||Object.entries(B.cards).filter(([k])=>k.endsWith('|'+L4)).map(([,v])=>ok(v)).find(Boolean)||S.cfg.accs.find(a=>a.type!=='cash'&&a.name.includes(L4))?.id;if(l)return[l,1]}
+  // банк видно, а цифри ще не знайомі — рахунок пропонуємо, але просимо перевірити
+  const wl=p.pkg===BK_WALLET,l0=ok(B.cards[p.pkg+'|']);if(l0&&!wl)return[l0,L4?0:1];
+  const bp=wl?shotBank(p.wtxt||p.bank||''):p.pkg,pre=(BKP[bp]||[])[1],nm=String(p.bank||'').toLowerCase().split(/\s+/)[0],
+    a=(bp&&A.find(a=>a.type!=='credit'&&(pre&&a.bank===pre||shotBank(a.name)===bp)))||(bp&&A.find(a=>pre&&a.bank===pre||shotBank(a.name)===bp))||(nm.length>2&&A.find(a=>a.name.toLowerCase().includes(nm)));
+  if(a)return[a.id,0];if(wl&&ok(B.cards[bp+'|']))return[B.cards[bp+'|'],0];
+  const l=LS.get('lastAcc');return[A.some(x=>x.id===l)?l:(A.find(x=>x.type==='debit')||A[0]||S.cfg.accs[0])?.id,0]}
+// неперевірені автозаписи, яким раніше підставилась готівка, — на картку
+function bkCashFix(){const B=bkSet();let q=0;for(const[k,v]of Object.entries(B.cards))if(acc(v)?.type==='cash'){delete B.cards[k];q=1}if(q)bkSave(B);
+  const cash=id=>acc(id)?.type==='cash',pick=(x,t)=>bkAcc({pkg:x.p,cardLast4:x.l4||'',bank:x.b||'',cur:x.cur,merchant:x.m,dir:t==='i'?'in':'out'},B);let n=0;
+  for(const t of bkAuto()){if(t.chk||t.fee||t.src.adj||!BKP[t.src.p])continue;const nw={...t,src:{...t.src}};
+    if(cash(t.acc)){const[a,s]=pick(t.src,t.t);nw.acc=a;nw.src.ok=s}
+    if(t.t==='x'&&t.src.pin&&cash(t.to)){const[a]=pick({...t.src.pin,b:t.src.b2},'i');nw.to=a;nw.src.ok=0}
+    if(nw.acc===t.acc&&nw.to===t.to)continue;if(nw.t==='x'&&nw.to===nw.acc)nw.src.ok=0;
+    putTx(t,nw);for(const f of feesOf(t.id))if(f.acc!==nw.acc)putTx(f,{...f,acc:nw.acc});n++}
+  return n}
 // слова, за якими видно переказ, а не покупку (зокрема назва іншого банку)
 const BK_P2P=/переказ|перевод|p2p|card2card|c2c|картк|карт[аиыуі](?![a-zа-яіїєґ])|рахун|счет|счёт|поповн|пополн|валют|обмін|обмен|купівл|monobank|монобанк|mono(?![a-z])|приват|privat|мтб|mtb|пумб|pumb|novapay|новапей|izibank|abank|а-банк|ощад|альянс/i;
 const bkAuto=()=>allTx().filter(t=>t.auto&&t.src);
@@ -1847,12 +1861,12 @@ function bankProcess(evs){const B=bkSet();if(!evs.length)return 0;
       src:{p:p.pkg,b:p.pbank,m:p.merchant,l4:p.cardLast4,v:p.amount,cur:p.cur,ts:p.ts,k:p.key,ok:sure,dir:p.dir,u:p.unsure?1:0,w:p.weak?1:0,da:p.arrow?1:0,...(p.v2?{v2:p.v2,cur2:p.cur2}:{}),h:p.hint?1:0,cat:cs}};
     if(p.cur!=='UAH'&&isFxAcc(ac))t.fa=p.amount;
     t.u=Date.now();t.by=ME.name;const m=mk(d);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m);r.r='запис';r.tx=t.id;n++;bkBalCheck(p,ac,sure)}
-  for(const x of bkWalDup()){let q=0;for(const r of raw)if(r.tx===x.del){r.r='дубль';r.tx=x.keep;q=1}if(q&&n)n--}
+  bkCashFix();for(const x of bkWalDup()){let q=0;for(const r of raw)if(r.tx===x.del){r.r='дубль';r.tx=x.keep;q=1}if(q&&n)n--}
   for(const x of bkPairAll())for(const r of raw)if(r.tx===x.o||r.tx===x.i)r.r='переказ'+(x.f>0.005?' + комісія '+x.f:'');
   LS.set('bankRaw',raw.slice(-500));try{bkBalRun();bkPairAll()}catch(e){console.error("bkBalRun",e)}return n}
 function bankPull(say){if(!AB||!AB.takeBankEvents)return 0;
   if(!LS.get('shotClean1')){for(const t of bkAuto())if(t.src.shot&&t.n&&t.n===t.src.m){const c=cleanM(t.n);if(c!==t.n)putTx(t,{...t,n:c,src:{...t.src,m:c}})}LS.set('shotClean1',1)}let a=[];try{a=JSON.parse(AB.takeBankEvents()||'[]')}catch(e){}
-  const n=bankProcess(a),pr=a.length?0:bkWalDup().length+bkPairAll().length;if(a.length||pr)render();const m=window.__reconMsg;window.__reconMsg='';if(m||(say&&n))toast([n?'Автозапис з банку: '+n:'',m].filter(Boolean).join('. '));return n}
+  const n=bankProcess(a),pr=a.length?0:bkCashFix()+bkWalDup().length+bkPairAll().length;if(a.length||pr)render();const m=window.__reconMsg;window.__reconMsg='';if(m||(say&&n))toast([n?'Автозапис з банку: '+n:'',m].filter(Boolean).join('. '));return n}
 const bkPend=()=>bkAuto().filter(t=>!t.chk).sort((a,b)=>(b.src.ts||0)-(a.src.ts||0));
 window.appBankEvent=()=>{bankPull(true)};
 let bkShown=0;
@@ -1900,8 +1914,8 @@ function bkConfirm(id){const t=bkFind(id);if(!t)return;const box=document.queryS
   if(nw.t!=='x'){const mk_=bkMerchKey(t.src.m);if(mk_&&nw.t==='e'&&(nw.c!==t.c||B.rules[mk_]))B.rules[mk_]=nw.c;
     if(mk_&&t.t!=='x'&&nw.t!=='x'&&(nw.t!==t.t||B.dirs[mk_]))B.dirs[mk_]=nw.t;
     if(isFxAcc(nw.acc)&&t.src.cur===acc(nw.acc).cur)B.cards[t.src.p+'|'+t.src.cur]=nw.acc;
-    else if(nw.acc!==t.acc||!t.src.ok){B.cards[t.src.p+'|'+(t.src.l4||'')]=nw.acc;if(!t.src.l4||!B.cards[t.src.p+'|'])B.cards[t.src.p+'|']=nw.acc}}
-  if(nw.t==='x'&&t.src.pin){const lr=(x,id)=>{if(isFxAcc(id)){B.cards[x.p+'|'+acc(id).cur]=id;return}B.cards[x.p+'|'+(x.l4||'')]=id;if(!acc(B.cards[x.p+'|']))B.cards[x.p+'|']=id};lr(t.src,nw.acc);lr(t.src.pin,nw.to);
+    else if(acc(nw.acc)?.type!=='cash'&&(nw.acc!==t.acc||!t.src.ok)){B.cards[t.src.p+'|'+(t.src.l4||'')]=nw.acc;if(!t.src.l4||!B.cards[t.src.p+'|'])B.cards[t.src.p+'|']=nw.acc}}
+  if(nw.t==='x'&&t.src.pin){const lr=(x,id)=>{if(acc(id)?.type==='cash')return;if(isFxAcc(id)){B.cards[x.p+'|'+acc(id).cur]=id;return}B.cards[x.p+'|'+(x.l4||'')]=id;if(!acc(B.cards[x.p+'|']))B.cards[x.p+'|']=id};lr(t.src,nw.acc);lr(t.src.pin,nw.to);
     for(const f of feesOf(t.id))if(f.acc!==nw.acc)putTx(f,{...f,acc:nw.acc})}
   nw.src={...t.src,ok:1};delete nw.src.half;bkSave(B);putTx(t,nw)}
 Object.assign(A,{
@@ -1956,7 +1970,7 @@ const simM=(a,b)=>{a=normM(a);b=normM(b);if(!a||!b)return 0;if(a===b||a.includes
   const A=new Set(a.split(' ').filter(x=>x.length>2)),B=b.split(' ').filter(x=>x.length>2);const n=B.filter(x=>A.has(x)||[...A].some(y=>y.slice(0,4)===x.slice(0,4))).length;return n/Math.max(1,Math.min(A.size,B.length))};
 function shotBank(txt){const t=txt.toLowerCase();
   const K=[['com.ftband.mono',/monobank|монобанк|mono/],['ua.privatbank.ap24',/приват|privat/],['ua.novapay.novapaymobile',/novapay|новапей|нова пей/],['com.fuib.android.spot.online',/пумб|pumb|fuib/],
-    ['ua.izibank.app',/izibank|ізібанк/],['ua.com.abank',/а-банк|a-bank|абанк/],['ua.oschadbank.flumo',/ощад|oschad/],['ua.monvel.bankalliance',/альянс|alliance|sense/],['ua.ideabank.obank',/o\.bank|о\.банк|obank/]];
+    ['ua.izibank.app',/izibank|ізібанк/],['ua.com.abank',/а-банк|a-bank|абанк/],['ua.oschadbank.flumo',/ощад|oschad/],['ua.monvel.bankalliance',/альянс|alliance|sense/],['ua.ideabank.obank',/o\.bank|о\.банк|obank/],['com.ua.mtb.bank',/мтб|mtb/],['com.bank.vr',/восток|вос\(т\)ок|vostok/]];
   for(const[p,r]of K)if(r.test(t))return p;return ''}
 // рядки OCR → ряди екрана (частини на одній висоті зливаються; сума праворуч від мерчанта)
 function shotRows(ev){const L=(ev.lines||[]).map(([t,x,y,w,hh,c])=>({t:String(t),x,y,w,h:hh||20,c:c||''})).sort((a,b)=>a.y-b.y);const R=[];
